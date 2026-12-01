@@ -25,7 +25,9 @@ public struct CleanupJournal: Sendable {
     func prepare(refusingInside locations: [URL] = []) throws {
         let written = PathKey.literal(url.path(percentEncoded: false))
         // Fichier absent : on résout le plus proche ancêtre existant, puis on rajoute les noms restants.
-        var ancestor = url.standardizedFileURL
+        // Jamais de normalisation lexicale : « .. » après un lien mènerait ailleurs. Chemin refusé.
+        guard !url.pathComponents.contains("..") else { throw CocoaError(.fileWriteNoPermission) }
+        var ancestor = url
         var missing: [String] = []
         while !FileManager.default.fileExists(atPath: ancestor.path(percentEncoded: false)),
             ancestor.pathComponents.count > 1
