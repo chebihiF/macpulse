@@ -184,6 +184,47 @@ private func fixtureWithTwoCaches() throws -> Fixture {
     #expect(exists(fixture, "\(gradle)/b"))
 }
 
+@Test func journalInsideACatalogLocationMeansNoAction() throws {
+    let fixture = try fixtureWithTwoCaches()
+    let chosen = try #require(candidates(fixture).first { $0.rule.id == "xcode-derived-data" })
+
+    let results = executor(fixture, journal: fixture.url("\(gradle)/journal.jsonl"))
+        .execute(selection: [chosen], trasher: FakeTrasher(bin: fixture.url("fake-bin")))
+
+    #expect(results.map(\.outcome) == [.failed("journal inaccessible")])
+    #expect(exists(fixture, "\(derived)/a"))
+    #expect(!exists(fixture, "fake-bin"))
+}
+
+@Test func linkAppearingJustBeforeTrashIsSkipped() throws {
+    let fixture = try fixtureWithTwoCaches()
+    let chosen = try #require(candidates(fixture).first { $0.rule.id == "xcode-derived-data" })
+    try fixture.file("ailleurs/precieux")
+    let original = fixture.url(derived)
+    let ancien = fixture.url("ancien")
+    let target = fixture.url("ailleurs")
+    var run = executor(fixture)
+    run.beforeTrash = { _ in
+        try? FileManager.default.moveItem(at: original, to: ancien)
+        try? FileManager.default.createSymbolicLink(at: original, withDestinationURL: target)
+    }
+
+    let results = run.execute(selection: [chosen], trasher: FakeTrasher(bin: fixture.url("fake-bin")))
+
+    #expect(results.map(\.outcome) == [.skipped("lien symbolique")])
+    #expect(exists(fixture, "ailleurs/precieux"))
+    #expect(!exists(fixture, "fake-bin"))
+}
+
+@Test func systemTrasherFailsOnMissingItemWithoutTouchingOthers() throws {
+    let fixture = try Fixture()
+    try fixture.file("autre/garde")
+    #expect(throws: (any Error).self) {
+        try SystemTrasher().trash(fixture.url("inexistant"))
+    }
+    #expect(exists(fixture, "autre/garde"))
+}
+
 @Test func unwritableJournalMeansNoAction() throws {
     let fixture = try fixtureWithTwoCaches()
     let chosen = try #require(candidates(fixture).first { $0.rule.id == "xcode-derived-data" })
