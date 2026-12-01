@@ -2,4 +2,33 @@
 
 Application macOS pour suivre et libérer l'espace disque, puis ranger ses fichiers. Nom de travail.
 
-Rien n'est supprimé ni déplacé sans un choix explicite.
+## État
+Fondations seulement : espace libre dans la barre de menus et fenêtre avec les rubriques à venir.
+Aucun fichier n'est analysé, déplacé ni supprimé.
+
+## Principes
+- Rien n'est supprimé ni déplacé sans un choix explicite.
+- Les données restent sur le Mac : pas de code réseau ni de dépendance externe pour l'instant.
+- Les dossiers personnels et les exclusions restent dans une configuration locale, hors du dépôt.
+- Les tests utilisent des données factices.
+
+## Développer
+Prérequis : macOS 26 ou plus récent et Xcode avec Swift 6.2 ou plus récent.
+
+```bash
+swift test
+```
+
+```bash
+swift run macpulse
+```
+
+```bash
+./scripts/bundle.sh && open build/MacPulse.app
+```
+
+## Organisation
+- `Sources/MacPulseCore` : logique, testable sans interface.
+- `Sources/MacPulseCLI` : ligne de commande.
+- `Sources/MacPulseApp` : interface SwiftUI.
+- `scripts` : assemblage de l'application et contrôles.
