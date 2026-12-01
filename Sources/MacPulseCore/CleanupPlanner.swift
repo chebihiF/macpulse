@@ -41,6 +41,7 @@ public struct CleanupPlanner: Sendable {
         var size: Int64 = 0
         var modificationDate: Date?
         var hasUnreadableContent = false
+        let seen = SeenFiles()
     }
 
     /// Non annulable. La détection de processus est fragile (noms tronqués à 16 caractères) ; les tailles
@@ -148,7 +149,9 @@ public struct CleanupPlanner: Sendable {
             if values.isDirectory == true {
                 read(child, key: childKey, restricted: restricted, into: &measure)
             } else {
-                measure.size += Int64(values.totalFileAllocatedSize ?? 0)
+                if measure.seen.shouldCount(child) {
+                    measure.size += Int64(values.totalFileAllocatedSize ?? 0)
+                }
             }
         }
     }

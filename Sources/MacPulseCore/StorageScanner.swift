@@ -74,14 +74,15 @@ public struct StorageScanner: Sendable {
         defer { _ = setMaterializationPolicy(previous) }
 
         var report = ScanReport()
+        let seen = SeenFiles()
         for root in configuration.scanRoots {
-            try scan(root, into: &report)
+            try scan(root, seen: seen, into: &report)
         }
         report.items.sort { ($0.size, $1.name) > ($1.size, $0.name) }
         return report
     }
 
-    private func scan(_ root: URL, into report: inout ScanReport) throws {
+    private func scan(_ root: URL, seen: SeenFiles, into report: inout ScanReport) throws {
         guard configuration.zone(for: root) == .normal else { throw RootNotAllowed() }
         let restricted = configuration.folders
             .filter { $0.zone != .normal }
@@ -100,7 +101,7 @@ public struct StorageScanner: Sendable {
 
         for child in children(of: root, report: &report) {
             if let size = try measure(
-                child, parent: key, components: [root.lastPathComponent], restricted: restricted, &report)
+                child, parent: key, components: [root.lastPathComponent], restricted: restricted, seen: seen, &report)
             {
                 let isDirectory = (try? child.resourceValues(forKeys: Self.keys))?.isDirectory ?? false
                 report.items.append(StorageItem(url: child, size: size, isDirectory: isDirectory))
@@ -121,7 +122,7 @@ public struct StorageScanner: Sendable {
     /// `nil` : élément non mesuré (interdit, non téléchargé, lien symbolique, autre volume ou illisible).
     private func measure(
         _ url: URL, parent: PathKey, components: [String], restricted: [(key: PathKey, zone: Zone)],
-        _ report: inout ScanReport
+        seen: SeenFiles, _ report: inout ScanReport
     ) throws -> Int64? {
         try Task.checkCancellation()
 
@@ -153,11 +154,13 @@ public struct StorageScanner: Sendable {
             var total: Int64 = 0
             for child in children(of: url, report: &report) {
                 total +=
-                    try measure(child, parent: key, components: components, restricted: restricted, &report) ?? 0
+                    try measure(child, parent: key, components: components, restricted: restricted, seen: seen, &report)
+                    ?? 0
             }
             return total
         }
-        let size = Int64(values.totalFileAllocatedSize ?? 0)
+        // Un fichier à plusieurs liens durs n'occupe l'espace qu'une fois : les autres noms valent 0.
+        let size = seen.shouldCount(url) ? Int64(values.totalFileAllocatedSize ?? 0) : 0
         report.sizeByCategory[StorageCategory.of(components: components), default: 0] += size
         return size
     }
