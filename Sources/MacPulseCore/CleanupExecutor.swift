@@ -46,6 +46,8 @@ public struct CleanupExecutor: Sendable {
     private let planner: CleanupPlanner
     private let home: URL
     private let journal: CleanupJournal
+    /// Appelé juste avant le contrôle final et la corbeille ; sert aux tests pour simuler une course.
+    var beforeTrash: @Sendable (URL) -> Void = { _ in }
 
     public init(configuration: ZoneConfiguration, home: URL, probe: any ProcessProbe, journal: CleanupJournal) {
         planner = CleanupPlanner(configuration: configuration, home: home, probe: probe)
@@ -59,7 +61,7 @@ public struct CleanupExecutor: Sendable {
     {
         // Journal non inscriptible : aucune action.
         do {
-            try journal.prepare()
+            try journal.prepare(refusingInside: CleanupCatalog.rules.flatMap { $0.locations(home: home) })
         } catch {
             return selection.map { CleanupResult(location: $0.location, outcome: .failed("journal inaccessible")) }
         }
@@ -125,6 +127,18 @@ public struct CleanupExecutor: Sendable {
         if let official, let runner {
             return clean(chosen, official, runner: runner, size: fresh.size, finish: finish)
         }
+        // Le parcours complet a pu durer : dernier contrôle rapide (chemin, lien) juste avant d'agir.
+        beforeTrash(chosen.location)
+        guard PathKey(chosen.location) == PathKey.literal(chosen.location.path(percentEncoded: false)) else {
+            return finish(.skipped("lien symbolique"), size: fresh.size)
+        }
+        // URL neuf : aucune valeur en cache.
+        let current = URL(filePath: chosen.location.path(percentEncoded: false))
+        guard let values = try? current.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]) else {
+            return finish(.skipped("introuvable"), size: fresh.size)
+        }
+        guard values.isSymbolicLink != true else { return finish(.skipped("lien symbolique"), size: fresh.size) }
+        guard values.isDirectory == true else { return finish(.skipped("n'est plus un dossier"), size: fresh.size) }
         do {
             try trasher.trash(chosen.location)
         } catch {

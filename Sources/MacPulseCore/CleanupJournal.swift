@@ -21,7 +21,27 @@ public struct CleanupJournal: Sendable {
     }
 
     /// Vérifie que le journal est inscriptible, sans y rien écrire. Lève sinon.
-    func prepare() throws {
+    /// Refuse aussi un journal situé dans l'un des emplacements donnés (il serait nettoyé avec eux).
+    func prepare(refusingInside locations: [URL] = []) throws {
+        let written = PathKey.literal(url.path(percentEncoded: false))
+        // Fichier absent : on résout le plus proche ancêtre existant, puis on rajoute les noms restants.
+        // Jamais de normalisation lexicale : « .. » après un lien mènerait ailleurs. Chemin refusé.
+        guard !url.pathComponents.contains("..") else { throw CocoaError(.fileWriteNoPermission) }
+        var ancestor = url
+        var missing: [String] = []
+        while !FileManager.default.fileExists(atPath: ancestor.path(percentEncoded: false)),
+            ancestor.pathComponents.count > 1
+        {
+            missing.insert(ancestor.lastPathComponent, at: 0)
+            ancestor = ancestor.deletingLastPathComponent()
+        }
+        let resolved = missing.reduce(PathKey(ancestor)) { $0.appending($1) }
+        for location in locations {
+            let place = PathKey.literal(location.path(percentEncoded: false))
+            if written.isInside(place) || resolved.isInside(place) || resolved.isInside(PathKey(location)) {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+        }
         let manager = FileManager.default
         try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !manager.fileExists(atPath: url.path(percentEncoded: false)) {
