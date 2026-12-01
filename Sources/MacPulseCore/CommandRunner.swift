@@ -59,29 +59,29 @@ struct OfficialCleanup: Sendable {
                 allowsSubfolder: true, suffix: nil,
                 clean: ToolCommand(tool: "pnpm", arguments: ["store", "prune"], environment: env))
         case "brew-cleanup":
-            // Prudence maximale : `brew cleanup` agit aussi hors du dossier personnel (anciennes versions
-            // dans le Cellar). Pas d'option `--prune` ni `-s` ; pas de mise à jour automatique.
-            let env = ["HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1", "HOMEBREW_NO_ENV_HINTS": "1"]
-            return OfficialCleanup(
-                query: ToolCommand(tool: "brew", arguments: ["--cache"], environment: env),
-                allowsSubfolder: false, suffix: nil,
-                clean: ToolCommand(tool: "brew", arguments: ["cleanup"], environment: env))
+            // Désactivé : `brew cleanup` supprime des versions du Cellar hors du dossier personnel et peut
+            // désinstaller des dépendances, sans simulation ni choix. Réactivation future seulement avec une
+            // liste préalable de ce qui sera retiré (`brew cleanup --dry-run`) et `HOMEBREW_NO_AUTOREMOVE=1`.
+            return nil
         default:
             return nil
         }
     }
 
-    /// Chemin déclaré par l'outil, ou `nil` si la sortie est illisible (plusieurs lignes, chemin relatif…).
-    func declaredCache(from output: String) -> PathKey? {
+    /// Chemin déclaré par l'outil sous deux formes (tel qu'écrit, et canonique avec liens résolus), ou `nil`
+    /// si la sortie est illisible : plusieurs lignes, chemin relatif, composant `.` ou `..`.
+    func declaredCache(from output: String) -> [PathKey]? {
         let lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         guard lines.count == 1, let line = lines.first, line.hasPrefix("/"), !line.contains("\0") else { return nil }
-        let key = PathKey.literal(line)
-        return suffix.map { key.appending($0) } ?? key
+        guard !line.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { return nil }
+        let keys = [PathKey.literal(line), PathKey(URL(filePath: line))]
+        return keys.map { key in suffix.map { key.appending($0) } ?? key }
     }
 
-    func matches(_ declared: PathKey, simulated: URL) -> Bool {
+    /// Les deux formes du chemin déclaré doivent être l'emplacement simulé (ou dessous, pour pnpm).
+    func matches(_ declared: [PathKey], simulated: URL) -> Bool {
         let expected = PathKey(simulated)
-        return allowsSubfolder ? declared.isInside(expected) : declared == expected
+        return declared.allSatisfy { allowsSubfolder ? $0.isInside(expected) : $0 == expected }
     }
 }
 
@@ -91,8 +91,10 @@ struct OfficialCleanup: Sendable {
 /// Le programme est cherché dans des dossiers fixes, jamais via un shell ni le `PATH` de l'appelant.
 public struct SystemCommandRunner: CommandRunner {
     private let directories: [String]
+    private let home: String
 
     public init(home: URL) {
+        self.home = home.path(percentEncoded: false)
         directories = [
             "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
             home.appending(path: ".local/bin").path(percentEncoded: false),
@@ -107,7 +109,7 @@ public struct SystemCommandRunner: CommandRunner {
         let process = Process()
         process.executableURL = URL(filePath: path)
         process.arguments = command.arguments
-        var environment = ["PATH": directories.joined(separator: ":"), "HOME": NSHomeDirectory()]
+        var environment = ["PATH": directories.joined(separator: ":"), "HOME": home]
         environment.merge(command.environment) { _, fixed in fixed }
         process.environment = environment
         let pipe = Pipe()

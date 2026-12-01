@@ -142,7 +142,6 @@ private func pipFixture() throws -> (Fixture, FakeRunner) {
         ("uv", ".cache/uv", ".cache/uv", ["uv cache dir", "uv cache prune"]),
         ("npm", ".npm/_cacache", ".npm", ["npm config get cache", "npm cache clean --force"]),
         ("pnpm", "Library/pnpm/store", "Library/pnpm/store/v10", ["pnpm store path", "pnpm store prune"]),
-        ("homebrew", "Library/Caches/Homebrew", "Library/Caches/Homebrew", ["brew --cache", "brew cleanup"]),
     ]
     for (id, folder, declared, expected) in cases {
         let fixture = try Fixture()
@@ -173,7 +172,7 @@ private func pipFixture() throws -> (Fixture, FakeRunner) {
 }
 
 @Test func commandsHaveNoShellAndFixedArguments() {
-    for id in ["uv-cache-prune", "pip-cache-purge", "npm-cache-clean", "pnpm-store-prune", "brew-cleanup"] {
+    for id in ["uv-cache-prune", "pip-cache-purge", "npm-cache-clean", "pnpm-store-prune"] {
         let official = OfficialCleanup.forAction(id)
         #expect(official != nil, "\(id)")
         for command in [official?.query, official?.clean].compactMap({ $0 }) {
@@ -182,6 +181,7 @@ private func pipFixture() throws -> (Fixture, FakeRunner) {
         }
     }
     #expect(OfficialCleanup.forAction("rm-rf") == nil)
+    #expect(OfficialCleanup.forAction("brew-cleanup") == nil)
 }
 
 @Test func runningToolBlocksTheCommand() throws {
@@ -201,4 +201,45 @@ private func pipFixture() throws -> (Fixture, FakeRunner) {
         return
     }
     #expect(runner.commands.isEmpty)
+}
+
+@Test func brewCleanupIsDisabled() throws {
+    let fixture = try Fixture()
+    try fixture.file("Library/Caches/Homebrew/a")
+    let runner = FakeRunner(["brew --cache": ok(path(fixture, "Library/Caches/Homebrew"))])
+    let chosen = try candidate(fixture, "homebrew")
+
+    let results = executor(fixture).execute(selection: [chosen], trasher: FailingTrasher(), runner: runner)
+
+    #expect(results.map(\.outcome) == [.skipped("brew cleanup désactivé : agit hors du dossier personnel")])
+    #expect(runner.commands.isEmpty)
+}
+
+@Test func declaredPathWithDotDotIsRefused() throws {
+    let fixture = try Fixture()
+    try fixture.file("Library/pnpm/store/a")
+    try fixture.file("Library/other/b")
+    let sneaky = path(fixture, "Library/pnpm/store/../../other")
+    let runner = FakeRunner(["pnpm store path": ok(sneaky)])
+    let chosen = try candidate(fixture, "pnpm")
+
+    let results = executor(fixture).execute(selection: [chosen], trasher: FailingTrasher(), runner: runner)
+
+    #expect(results.map(\.outcome) == [.skipped("réponse de l'outil illisible")])
+    #expect(runner.commands == ["pnpm store path"])
+}
+
+@Test func declaredLinkLeavingTheCacheIsRefused() throws {
+    let fixture = try Fixture()
+    try fixture.file("Library/pnpm/store/a")
+    try fixture.file("Library/other/b")
+    try FileManager.default.createSymbolicLink(
+        at: fixture.url("Library/pnpm/store/v10"), withDestinationURL: fixture.url("Library/other"))
+    let runner = FakeRunner(["pnpm store path": ok(path(fixture, "Library/pnpm/store/v10"))])
+    let chosen = try candidate(fixture, "pnpm")
+
+    let results = executor(fixture).execute(selection: [chosen], trasher: FailingTrasher(), runner: runner)
+
+    #expect(results.map(\.outcome) == [.skipped("cache déclaré par l'outil différent de celui simulé")])
+    #expect(runner.commands == ["pnpm store path"])
 }

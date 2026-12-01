@@ -40,7 +40,7 @@ public struct CleanupResult: Equatable, Sendable {
 /// - `CleanupPlanner.plan()` n'est pas annulable ;
 /// - les règles à commande officielle ne sont exécutées que si un `CommandRunner` est fourni, et
 ///   seulement si l'outil déclare le cache simulé ; sinon ignorées, sans repli sur la corbeille ;
-/// - `brew cleanup` agit aussi hors du dossier personnel (Cellar) : c'est le plus risqué ;
+/// - `brew cleanup` est désactivé : il agit hors du dossier personnel (Cellar) ;
 /// - les tailles de pnpm et uv sont possiblement surestimées (journal et rapport).
 public struct CleanupExecutor: Sendable {
     private let planner: CleanupPlanner
@@ -98,6 +98,9 @@ public struct CleanupExecutor: Sendable {
         case .trash:
             official = nil
         case .command(let id):
+            if id == "brew-cleanup" {
+                return finish(.skipped("brew cleanup désactivé : agit hors du dossier personnel"))
+            }
             guard let runner, let found = OfficialCleanup.forAction(id) else {
                 return finish(.skipped("nettoyage par commande, non géré ici"))
             }
