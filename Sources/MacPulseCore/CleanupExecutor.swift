@@ -23,6 +23,14 @@ public struct CleanupResult: Equatable, Sendable {
 
     public let location: URL
     public let outcome: Outcome
+    /// Vrai si l'élément a été effacé pour de bon par la commande de l'outil (recréable par retéléchargement).
+    public let permanent: Bool
+
+    init(location: URL, outcome: Outcome, permanent: Bool = false) {
+        self.location = location
+        self.outcome = outcome
+        self.permanent = permanent
+    }
 }
 
 /// Exécute uniquement les éléments explicitement choisis, par la corbeille, avec journal.
@@ -30,8 +38,10 @@ public struct CleanupResult: Equatable, Sendable {
 /// Limites connues :
 /// - la détection de processus est fragile : le système tronque les noms à 16 caractères ;
 /// - `CleanupPlanner.plan()` n'est pas annulable ;
-/// - les règles à commande officielle ne sont pas exécutées ici et sont ignorées (`brew cleanup`
-///   agit hors du dossier personnel ; les tailles de pnpm et uv sont possiblement surestimées).
+/// - les règles à commande officielle ne sont exécutées que si un `CommandRunner` est fourni, et
+///   seulement si l'outil déclare le cache simulé ; sinon ignorées, sans repli sur la corbeille ;
+/// - `brew cleanup` est désactivé : il agit hors du dossier personnel (Cellar) ;
+/// - les tailles de pnpm et uv sont possiblement surestimées (journal et rapport).
 public struct CleanupExecutor: Sendable {
     private let planner: CleanupPlanner
     private let home: URL
@@ -44,7 +54,9 @@ public struct CleanupExecutor: Sendable {
     }
 
     /// Pas de variante « tout nettoyer » : seule la sélection est traitée.
-    public func execute(selection: [CleanupCandidate], trasher: any Trasher) -> [CleanupResult] {
+    public func execute(selection: [CleanupCandidate], trasher: any Trasher, runner: (any CommandRunner)? = nil)
+        -> [CleanupResult]
+    {
         // Journal non inscriptible : aucune action.
         do {
             try journal.prepare()
@@ -56,11 +68,14 @@ public struct CleanupExecutor: Sendable {
             guard seen.insert(chosen.location).inserted else {
                 return CleanupResult(location: chosen.location, outcome: .skipped("choisi deux fois"))
             }
-            return run(chosen, trasher: trasher)
+            return run(chosen, trasher: trasher, runner: runner)
         }
     }
 
-    private func run(_ chosen: CleanupCandidate, trasher: any Trasher) -> CleanupResult {
+    private func run(_ chosen: CleanupCandidate, trasher: any Trasher, runner: (any CommandRunner)?)
+        -> CleanupResult
+    {
+        var action = "trash"
         func finish(_ outcome: CleanupResult.Outcome, size: Int64? = nil) -> CleanupResult {
             let text: String =
                 switch outcome {
@@ -69,15 +84,29 @@ public struct CleanupExecutor: Sendable {
                 case .failed(let reason): "failed: \(reason)"
                 }
             // Un échec d'écriture ici ne peut rien défaire : l'intention a déjà été journalisée.
-            try? journal.append(entry(chosen, size: size, result: text))
-            return CleanupResult(location: chosen.location, outcome: outcome)
+            try? journal.append(entry(chosen, size: size, action: action, result: text))
+            let permanent = action != "trash" && outcome == .done
+            return CleanupResult(location: chosen.location, outcome: outcome, permanent: permanent)
         }
 
         // Règle du catalogue et emplacement par défaut de cette règle.
         guard let rule = CleanupCatalog.rules.first(where: { $0 == chosen.rule }),
             rule.locations(home: home).contains(where: { PathKey($0) == PathKey(chosen.location) })
         else { return finish(.skipped("hors du catalogue")) }
-        guard rule.action == .trash else { return finish(.skipped("nettoyage par commande, non géré ici")) }
+        let official: OfficialCleanup?
+        switch rule.action {
+        case .trash:
+            official = nil
+        case .command(let id):
+            if id == "brew-cleanup" {
+                return finish(.skipped("brew cleanup désactivé : agit hors du dossier personnel"))
+            }
+            guard let runner, let found = OfficialCleanup.forAction(id) else {
+                return finish(.skipped("nettoyage par commande, non géré ici"))
+            }
+            official = found
+            action = "command: \(found.clean.display)"
+        }
 
         // Revérification juste avant d'agir : zone, lien, volume, zone protégée, processus.
         let fresh: CleanupCandidate
@@ -87,11 +116,14 @@ public struct CleanupExecutor: Sendable {
         }
         if let reason = fresh.blockedReason { return finish(.skipped(reason), size: fresh.size) }
 
-        // L'intention est écrite avant l'action ; sans elle, rien n'est déplacé.
+        // L'intention est écrite avant l'action ; sans elle, rien n'est déplacé ni lancé.
         do {
-            try journal.append(entry(chosen, size: fresh.size, result: "intention"))
+            try journal.append(entry(chosen, size: fresh.size, action: action, result: "intention"))
         } catch {
             return CleanupResult(location: chosen.location, outcome: .failed("journal inaccessible"))
+        }
+        if let official, let runner {
+            return clean(chosen, official, runner: runner, size: fresh.size, finish: finish)
         }
         do {
             try trasher.trash(chosen.location)
@@ -101,9 +133,34 @@ public struct CleanupExecutor: Sendable {
         return finish(.done, size: fresh.size)
     }
 
-    private func entry(_ chosen: CleanupCandidate, size: Int64?, result: String) -> JournalEntry {
+    /// Aucune corbeille ici : en cas de doute, d'outil absent ou d'erreur, rien n'est supprimé.
+    private func clean(
+        _ chosen: CleanupCandidate, _ official: OfficialCleanup, runner: any CommandRunner, size: Int64,
+        finish: (CleanupResult.Outcome, Int64?) -> CleanupResult
+    ) -> CleanupResult {
+        switch runner.run(official.query) {
+        case .notFound:
+            return finish(.failed("outil introuvable"), size)
+        case .finished(let status, _) where status != 0:
+            return finish(.failed("l'outil n'a pas répondu"), size)
+        case .finished(_, let output):
+            guard let declared = official.declaredCache(from: output) else {
+                return finish(.skipped("réponse de l'outil illisible"), size)
+            }
+            guard official.matches(declared, simulated: chosen.location) else {
+                return finish(.skipped("cache déclaré par l'outil différent de celui simulé"), size)
+            }
+        }
+        switch runner.run(official.clean) {
+        case .notFound: return finish(.failed("outil introuvable"), size)
+        case .finished(let status, _) where status != 0: return finish(.failed("commande en échec"), size)
+        case .finished: return finish(.done, size)
+        }
+    }
+
+    private func entry(_ chosen: CleanupCandidate, size: Int64?, action: String, result: String) -> JournalEntry {
         JournalEntry(
             date: Date(), ruleID: chosen.rule.id, path: chosen.location.path(percentEncoded: false),
-            size: size ?? chosen.size, action: "trash", result: result)
+            size: size ?? chosen.size, action: action, result: result)
     }
 }
