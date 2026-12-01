@@ -1,0 +1,9 @@
+.build/
+build/
+.swiftpm/
+DerivedData/
+.DS_Store
+# Configuration personnelle (dossiers autorisés, exclusions) : jamais commitée
+*.local.json
+.env
+.env.*
