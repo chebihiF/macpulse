@@ -72,7 +72,7 @@ struct StorageView: View {
             Section(Texts.analyzedTotal) {
                 Text(ByteFormat.string(report.totalSize))
                     .font(.system(.title, design: .rounded, weight: .semibold))
-                if report.unreadableCount + report.excludedCount + report.buildOnlyCount > 0 {
+                if report.unreadableCount + report.excludedCount + report.buildOnlyCount + report.cloudCount > 0 {
                     Text(notCounted(report))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -112,6 +112,7 @@ struct StorageView: View {
             (report.unreadableCount, Texts.unreadable),
             (report.excludedCount, Texts.excluded),
             (report.buildOnlyCount, Texts.buildOnly),
+            (report.cloudCount, Texts.cloud),
         ]
         .filter { $0.0 > 0 }
         .map { "\($0.0) \($0.1)" }

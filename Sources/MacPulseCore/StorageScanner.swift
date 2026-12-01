@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct StorageItem: Equatable, Sendable, Identifiable {
@@ -16,6 +17,8 @@ public struct ScanReport: Equatable, Sendable {
     public var unreadableCount = 0
     public var excludedCount = 0
     public var buildOnlyCount = 0
+    /// Éléments dont le contenu n'est pas sur le disque (iCloud) : ni lus ni mesurés.
+    public var cloudCount = 0
 
     public init() {}
 
@@ -24,12 +27,38 @@ public struct ScanReport: Equatable, Sendable {
 
 public struct RootNotAllowed: Error, Equatable {}
 
+/// L'interdiction de télécharger n'a pas pu être posée : rien n'est lu.
+public struct CloudPolicyUnavailable: Error, Equatable {}
+
 /// Mesure l'espace occupé. Lecture des métadonnées uniquement : rien n'est ouvert, modifié ni supprimé.
 public struct StorageScanner: Sendable {
     private let configuration: ZoneConfiguration
+    private let isDataless: @Sendable (URL) -> Bool
+    private let setMaterializationPolicy: @Sendable (Int32) -> Int32
 
     public init(configuration: ZoneConfiguration) {
+        self.init(configuration: configuration, isDataless: Self.hasDatalessFlag)
+    }
+
+    init(
+        configuration: ZoneConfiguration,
+        isDataless: @escaping @Sendable (URL) -> Bool,
+        setMaterializationPolicy: @escaping @Sendable (Int32) -> Int32 = {
+            setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, $0)
+        }
+    ) {
         self.configuration = configuration
+        self.isDataless = isDataless
+        self.setMaterializationPolicy = setMaterializationPolicy
+    }
+
+    /// `lstat` ne lit que les métadonnées : aucun lien suivi, aucun contenu demandé.
+    static func hasDatalessFlag(_ url: URL) -> Bool {
+        var info = stat()
+        let status = url.withUnsafeFileSystemRepresentation { path in
+            path.map { lstat($0, &info) } ?? -1
+        }
+        return status == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
     }
 
     private static let keys: Set<URLResourceKey> = [
@@ -37,6 +66,13 @@ public struct StorageScanner: Sendable {
     ]
 
     public func scanAll() throws -> ScanReport {
+        // La politique vaut pour ce fil seulement : l'analyse est synchrone et n'en change pas.
+        let previous = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
+        guard previous >= 0, setMaterializationPolicy(IOPOL_MATERIALIZE_DATALESS_FILES_OFF) == 0 else {
+            throw CloudPolicyUnavailable()
+        }
+        defer { _ = setMaterializationPolicy(previous) }
+
         var report = ScanReport()
         for root in configuration.scanRoots {
             try scan(root, into: &report)
@@ -54,6 +90,10 @@ public struct StorageScanner: Sendable {
         let key = PathKey(root)
         guard key == PathKey.literal(root.path(percentEncoded: false)) else {
             report.unreadableCount += 1
+            return
+        }
+        if isDataless(root) {
+            report.cloudCount += 1
             return
         }
         let root = PathKey.canonical(root)
@@ -78,7 +118,7 @@ public struct StorageScanner: Sendable {
         }
     }
 
-    /// `nil` : élément non mesuré (interdit, lien symbolique, autre volume ou illisible).
+    /// `nil` : élément non mesuré (interdit, non téléchargé, lien symbolique, autre volume ou illisible).
     private func measure(
         _ url: URL, parent: PathKey, components: [String], restricted: [(key: PathKey, zone: Zone)],
         _ report: inout ScanReport
@@ -95,6 +135,11 @@ public struct StorageScanner: Sendable {
         }
         if zones.contains(.buildOnly) {
             report.buildOnlyCount += 1
+            return nil
+        }
+
+        if isDataless(url) {
+            report.cloudCount += 1
             return nil
         }
 
