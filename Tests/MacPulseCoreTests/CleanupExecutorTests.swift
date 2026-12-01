@@ -196,6 +196,20 @@ private func fixtureWithTwoCaches() throws -> Fixture {
     #expect(!exists(fixture, "fake-bin"))
 }
 
+@Test func existingJournalReachedByALinkIntoACatalogLocationMeansNoAction() throws {
+    let fixture = try fixtureWithTwoCaches()
+    let chosen = try #require(candidates(fixture).first { $0.rule.id == "xcode-derived-data" })
+    try FileManager.default.createDirectory(at: fixture.url("liens"), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: fixture.url("liens/g"), withDestinationURL: fixture.url(gradle))
+    try Data().write(to: fixture.url("\(gradle)/j.jsonl"))
+
+    let results = executor(fixture, journal: fixture.url("liens/g/j.jsonl"))
+        .execute(selection: [chosen], trasher: FakeTrasher(bin: fixture.url("fake-bin")))
+
+    #expect(results.map(\.outcome) == [.failed("journal inaccessible")])
+    #expect(exists(fixture, "\(derived)/a"))
+}
+
 @Test func linkAppearingJustBeforeTrashIsSkipped() throws {
     let fixture = try fixtureWithTwoCaches()
     let chosen = try #require(candidates(fixture).first { $0.rule.id == "xcode-derived-data" })

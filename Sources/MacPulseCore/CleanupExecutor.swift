@@ -129,10 +129,16 @@ public struct CleanupExecutor: Sendable {
         }
         // Le parcours complet a pu durer : dernier contrôle rapide (chemin, lien) juste avant d'agir.
         beforeTrash(chosen.location)
-        guard PathKey(chosen.location) == PathKey.literal(chosen.location.path(percentEncoded: false)),
-            let values = try? chosen.location.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]),
-            values.isSymbolicLink != true, values.isDirectory == true
-        else { return finish(.skipped("lien symbolique"), size: fresh.size) }
+        guard PathKey(chosen.location) == PathKey.literal(chosen.location.path(percentEncoded: false)) else {
+            return finish(.skipped("lien symbolique"), size: fresh.size)
+        }
+        // URL neuf : aucune valeur en cache.
+        let current = URL(filePath: chosen.location.path(percentEncoded: false))
+        guard let values = try? current.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey]) else {
+            return finish(.skipped("introuvable"), size: fresh.size)
+        }
+        guard values.isSymbolicLink != true else { return finish(.skipped("lien symbolique"), size: fresh.size) }
+        guard values.isDirectory == true else { return finish(.skipped("n'est plus un dossier"), size: fresh.size) }
         do {
             try trasher.trash(chosen.location)
         } catch {

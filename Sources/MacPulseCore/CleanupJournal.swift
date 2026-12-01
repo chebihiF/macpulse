@@ -24,7 +24,16 @@ public struct CleanupJournal: Sendable {
     /// Refuse aussi un journal situé dans l'un des emplacements donnés (il serait nettoyé avec eux).
     func prepare(refusingInside locations: [URL] = []) throws {
         let written = PathKey.literal(url.path(percentEncoded: false))
-        let resolved = PathKey(url)
+        // Fichier absent : on résout le plus proche ancêtre existant, puis on rajoute les noms restants.
+        var ancestor = url.standardizedFileURL
+        var missing: [String] = []
+        while !FileManager.default.fileExists(atPath: ancestor.path(percentEncoded: false)),
+            ancestor.pathComponents.count > 1
+        {
+            missing.insert(ancestor.lastPathComponent, at: 0)
+            ancestor = ancestor.deletingLastPathComponent()
+        }
+        let resolved = missing.reduce(PathKey(ancestor)) { $0.appending($1) }
         for location in locations {
             let place = PathKey.literal(location.path(percentEncoded: false))
             if written.isInside(place) || resolved.isInside(place) || resolved.isInside(PathKey(location)) {
