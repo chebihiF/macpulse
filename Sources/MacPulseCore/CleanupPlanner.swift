@@ -38,7 +38,10 @@ public struct CleanupPlanner: Sendable {
     ]
 
     private struct Measure {
-        var size: Int64 = 0
+        /// Mesuré par emplacement : un fichier lié aussi hors de l'emplacement, ou entre deux
+        /// emplacements, ne compte pas (sous-estimation voulue : jamais de libérable annoncé à tort).
+        var releasable = ReleasableSize()
+        var size: Int64 { releasable.total }
         var modificationDate: Date?
         var hasUnreadableContent = false
     }
@@ -148,7 +151,7 @@ public struct CleanupPlanner: Sendable {
             if values.isDirectory == true {
                 read(child, key: childKey, restricted: restricted, into: &measure)
             } else {
-                measure.size += Int64(values.totalFileAllocatedSize ?? 0)
+                measure.releasable.add(child, size: Int64(values.totalFileAllocatedSize ?? 0))
             }
         }
     }
