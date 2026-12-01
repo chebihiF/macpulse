@@ -15,6 +15,8 @@ public enum CommandOutcome: Equatable, Sendable {
     case finished(status: Int32, output: String)
     /// Programme introuvable ou impossible à lancer.
     case notFound
+    /// Délai maximal dépassé : la commande a été arrêtée.
+    case timedOut
 }
 
 /// Lance une commande. Injectable : les tests n'en lancent jamais de vraie.
@@ -90,15 +92,30 @@ struct OfficialCleanup: Sendable {
 ///
 /// Le programme est cherché dans des dossiers fixes, jamais via un shell ni le `PATH` de l'appelant.
 public struct SystemCommandRunner: CommandRunner {
+    /// Délai par défaut d'une commande (un nettoyage d'outil dépasse rarement quelques minutes).
+    public static let defaultTimeout: TimeInterval = 300
+
     private let directories: [String]
     private let home: String
+    private let timeout: TimeInterval
+    /// Attente après `terminate` avant d'envoyer SIGKILL.
+    private let killGrace: TimeInterval
 
-    public init(home: URL) {
+    public init(home: URL, timeout: TimeInterval = SystemCommandRunner.defaultTimeout) {
+        self.init(
+            home: home, timeout: timeout, killGrace: 2,
+            directories: [
+                "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+                home.appending(path: ".local/bin").path(percentEncoded: false),
+            ])
+    }
+
+    /// Dossiers de recherche et temps de grâce réglables : sert aux tests, avec de faux processus inoffensifs.
+    init(home: URL, timeout: TimeInterval, killGrace: TimeInterval, directories: [String]) {
         self.home = home.path(percentEncoded: false)
-        directories = [
-            "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
-            home.appending(path: ".local/bin").path(percentEncoded: false),
-        ]
+        self.timeout = timeout
+        self.killGrace = killGrace
+        self.directories = directories
     }
 
     public func run(_ command: ToolCommand) -> CommandOutcome {
@@ -116,13 +133,53 @@ public struct SystemCommandRunner: CommandRunner {
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         do {
             try process.run()
         } catch {
             return .notFound
         }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return .finished(status: process.terminationStatus, output: String(decoding: data, as: UTF8.self))
+        // Lecture en parallèle : un outil bavard ne se bloque pas sur un tube plein, et le délai court
+        // même si la lecture ne se termine pas.
+        let reader = pipe.fileHandleForReading
+        let collected = Collected()
+        let readDone = DispatchGroup()
+        readDone.enter()
+        DispatchQueue.global().async {
+            collected.set(reader.readDataToEndOfFile())
+            readDone.leave()
+        }
+        var timedOut = false
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
+            timedOut = true
+            process.terminate()
+            if exited.wait(timeout: .now() + killGrace) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = exited.wait(timeout: .now() + killGrace)
+            }
+        }
+        // Un petit-fils peut garder le tube ouvert : on ne l'attend pas indéfiniment.
+        if readDone.wait(timeout: .now() + (timedOut ? 0.5 : 5)) == .timedOut {
+            try? reader.close()
+        }
+        if timedOut { return .timedOut }
+        return .finished(
+            status: process.terminationStatus, output: String(decoding: collected.get(), as: UTF8.self))
+    }
+}
+
+private final class Collected: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+    func set(_ new: Data) {
+        lock.lock()
+        data = new
+        lock.unlock()
+    }
+    func get() -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return data
     }
 }

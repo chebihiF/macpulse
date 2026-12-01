@@ -155,6 +155,8 @@ public struct CleanupExecutor: Sendable {
         switch runner.run(official.query) {
         case .notFound:
             return finish(.failed("outil introuvable"), size)
+        case .timedOut:
+            return finish(.failed("délai dépassé"), size)
         case .finished(let status, _) where status != 0:
             return finish(.failed("l'outil n'a pas répondu"), size)
         case .finished(_, let output):
@@ -167,6 +169,7 @@ public struct CleanupExecutor: Sendable {
         }
         switch runner.run(official.clean) {
         case .notFound: return finish(.failed("outil introuvable"), size)
+        case .timedOut: return finish(.failed("délai dépassé"), size)
         case .finished(let status, _) where status != 0: return finish(.failed("commande en échec"), size)
         case .finished: return finish(.done, size)
         }
