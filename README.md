@@ -32,3 +32,8 @@ swift run macpulse
 - `Sources/MacPulseCLI` : ligne de commande.
 - `Sources/MacPulseApp` : interface SwiftUI.
 - `scripts` : assemblage de l'application et contrôles.
+
+## Livraison
+- Chaque PR passe la CI : secrets, absence de code réseau, format, compilation, tests, paquet.
+- Une version se publie depuis l'onglet Actions, workflow `release`, sur `main`.
+- L'application publiée n'est pas notarisée : elle est destinée à un usage personnel.

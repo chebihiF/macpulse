@@ -5,13 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class AppModel {
-    enum State: Equatable {
-        case loading
-        case loaded(DiskSpace)
-        case failed
-    }
-
-    private(set) var state: State = .loading
+    private(set) var state: DiskState = .loading
     private let reader: any DiskSpaceReading
     private var refreshTask: Task<Void, Never>?
 
@@ -26,10 +20,6 @@ final class AppModel {
     }
 
     func refresh() {
-        do {
-            state = .loaded(try reader.read())
-        } catch {
-            state = .failed
-        }
+        state = DiskState(reading: reader)
     }
 }
