@@ -44,6 +44,13 @@ private func command(_ tool: String, _ arguments: [String]) -> ToolCommand {
     #expect(output.utf8.count == 300_000)
 }
 
+@Test func unPetitFilsQuiGardeLeTubeNeBloquePas() {
+    let start = Date()
+    let outcome = runner(timeout: 10).run(command("sh", ["-c", "sleep 30 & echo x"]))
+    #expect(outcome == .finished(status: 0, output: "x\n"))
+    #expect(Date().timeIntervalSince(start) < 5)
+}
+
 @Test func unProgrammeAbsentResteIntrouvable() {
     #expect(runner(timeout: 1).run(command("inexistant-macpulse", [])) == .notFound)
 }

@@ -144,11 +144,15 @@ public struct SystemCommandRunner: CommandRunner {
         // même si la lecture ne se termine pas.
         let reader = pipe.fileHandleForReading
         let collected = Collected()
-        let readDone = DispatchGroup()
-        readDone.enter()
-        DispatchQueue.global().async {
-            collected.set(reader.readDataToEndOfFile())
-            readDone.leave()
+        let readDone = DispatchSemaphore(value: 0)
+        reader.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                readDone.signal()
+            } else {
+                collected.append(chunk)
+            }
         }
         var timedOut = false
         if exited.wait(timeout: .now() + timeout) == .timedOut {
@@ -159,10 +163,12 @@ public struct SystemCommandRunner: CommandRunner {
                 _ = exited.wait(timeout: .now() + killGrace)
             }
         }
-        // Un petit-fils peut garder le tube ouvert : on ne l'attend pas indéfiniment.
-        if readDone.wait(timeout: .now() + (timedOut ? 0.5 : 5)) == .timedOut {
-            try? reader.close()
-        }
+        // Un petit-fils peut garder le tube ouvert : fin de lecture attendue brièvement, jamais indéfiniment.
+        // Limite connue : `Process` ne crée pas de groupe de processus ; seuls le process direct (SIGTERM puis
+        // SIGKILL) est arrêté, pas ses éventuels petits-fils.
+        _ = readDone.wait(timeout: .now() + (timedOut ? 0.5 : 1))
+        reader.readabilityHandler = nil
+        try? reader.close()
         if timedOut { return .timedOut }
         return .finished(
             status: process.terminationStatus, output: String(decoding: collected.get(), as: UTF8.self))
@@ -172,9 +178,9 @@ public struct SystemCommandRunner: CommandRunner {
 private final class Collected: @unchecked Sendable {
     private let lock = NSLock()
     private var data = Data()
-    func set(_ new: Data) {
+    func append(_ new: Data) {
         lock.lock()
-        data = new
+        data.append(new)
         lock.unlock()
     }
     func get() -> Data {
