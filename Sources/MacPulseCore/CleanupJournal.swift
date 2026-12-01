@@ -1,0 +1,55 @@
+import Foundation
+
+/// Une ligne du journal : une action, ou l'intention de la faire.
+public struct JournalEntry: Codable, Equatable, Sendable {
+    public let date: Date
+    public let ruleID: String
+    public let path: String
+    public let size: Int64
+    public let action: String
+    /// `intention` avant l'action, puis `done`, `skipped: motif` ou `failed: motif`.
+    public let result: String
+}
+
+/// Journal local, une ligne JSON par entrée, en ajout seulement. L'emplacement est injecté
+/// (il doit être hors du dépôt et hors des dossiers nettoyés).
+public struct CleanupJournal: Sendable {
+    public let url: URL
+
+    public init(url: URL) {
+        self.url = url
+    }
+
+    /// Vérifie que le journal est inscriptible, sans y rien écrire. Lève sinon.
+    func prepare() throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !manager.fileExists(atPath: url.path(percentEncoded: false)) {
+            guard manager.createFile(atPath: url.path(percentEncoded: false), contents: nil) else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+        }
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.close()
+    }
+
+    func append(_ entry: JournalEntry) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        var line = try encoder.encode(entry)
+        line.append(0x0A)
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: line)
+        try handle.synchronize()
+    }
+
+    public func entries() throws -> [JournalEntry] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try String(contentsOf: url, encoding: .utf8)
+            .split(separator: "\n")
+            .map { try decoder.decode(JournalEntry.self, from: Data($0.utf8)) }
+    }
+}
