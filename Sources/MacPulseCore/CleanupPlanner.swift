@@ -1,0 +1,137 @@
+import Foundation
+
+/// Un cache trouvé par la simulation. Rien n'y indique un choix : la simulation ne coche rien.
+public struct CleanupCandidate: Equatable, Sendable, Identifiable {
+    public let rule: CleanupRule
+    public let location: URL
+    public let size: Int64
+    public let creationDate: Date?
+    /// La plus récente du dossier et de son contenu lu.
+    public let modificationDate: Date?
+    /// `nil` : inconnue. La date d'accès du système n'est pas fiable et n'est pas utilisée.
+    public let lastUsedDate: Date?
+    public let blockedReason: String?
+
+    public var id: URL { location }
+}
+
+public struct CleanupPlan: Equatable, Sendable {
+    /// Du plus gros au plus petit.
+    public let candidates: [CleanupCandidate]
+}
+
+/// Simule le nettoyage des caches du catalogue. Lecture des métadonnées uniquement.
+public struct CleanupPlanner: Sendable {
+    private let configuration: ZoneConfiguration
+    private let home: URL
+    private let probe: any ProcessProbe
+
+    public init(configuration: ZoneConfiguration, home: URL, probe: any ProcessProbe) {
+        self.configuration = configuration
+        self.home = home
+        self.probe = probe
+    }
+
+    private static let keys: Set<URLResourceKey> = [
+        .isDirectoryKey, .isSymbolicLinkKey, .isVolumeKey, .totalFileAllocatedSizeKey,
+        .creationDateKey, .contentModificationDateKey,
+    ]
+
+    private struct Measure {
+        var size: Int64 = 0
+        var modificationDate: Date?
+        var hasUnreadableContent = false
+    }
+
+    public func plan() -> CleanupPlan {
+        let running = probe.runningProcesses().map { Set($0.map { $0.lowercased() }) }
+        let candidates = CleanupCatalog.rules.flatMap { rule in
+            rule.locations(home: home).compactMap { candidate(rule, at: $0, running: running) }
+        }
+        return CleanupPlan(
+            candidates: candidates.sorted { ($0.size, $1.rule.id) > ($1.size, $0.rule.id) })
+    }
+
+    /// `nil` : emplacement absent, interdit, atteint par un lien ou sur un autre volume.
+    private func candidate(_ rule: CleanupRule, at location: URL, running: Set<String>?) -> CleanupCandidate? {
+        // Les zones sont vérifiées sur le chemin écrit, avant toute lecture de l'emplacement.
+        let key = PathKey.literal(location.path(percentEncoded: false))
+        let folders = configuration.folders.map {
+            (zone: $0.zone, written: PathKey.literal($0.path), resolved: PathKey(URL(filePath: $0.path)))
+        }
+        let restricted = folders.filter { $0.zone != .normal }.flatMap { [$0.written, $0.resolved] }
+        guard folders.contains(where: { $0.zone == .normal && key.isInside($0.written) }),
+            !restricted.contains(where: { key.isInside($0) })
+        else { return nil }
+
+        // Un emplacement ou un parent devenu un lien mènerait ailleurs.
+        guard PathKey(location) == key, !crossesVolume(location),
+            let values = try? location.resourceValues(forKeys: Self.keys),
+            values.isDirectory == true, values.isSymbolicLink != true
+        else { return nil }
+
+        var measure = Measure(modificationDate: values.contentModificationDate)
+        read(location, key: key, restricted: restricted, into: &measure)
+
+        let isProtected = restricted.contains { $0.isInside(key) }
+        let blockedReason: String? =
+            if isProtected {
+                "contient une zone protégée"
+            } else if measure.hasUnreadableContent {
+                "contient des éléments illisibles"
+            } else {
+                processReason(rule, running: running)
+            }
+        return CleanupCandidate(
+            rule: rule, location: location, size: measure.size, creationDate: values.creationDate,
+            modificationDate: measure.modificationDate, lastUsedDate: nil, blockedReason: blockedReason)
+    }
+
+    /// Vrai si un dossier entre le dossier personnel et l'emplacement est un point de montage.
+    private func crossesVolume(_ location: URL) -> Bool {
+        var current = location
+        while current.pathComponents.count > home.pathComponents.count {
+            if (try? current.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true { return true }
+            current.deleteLastPathComponent()
+        }
+        return false
+    }
+
+    private func processReason(_ rule: CleanupRule, running: Set<String>?) -> String? {
+        guard let running else {
+            return rule.blockingProcesses.first.map { "impossible de vérifier si \($0) est ouvert" }
+        }
+        return rule.blockingProcesses
+            .first { running.contains($0.lowercased()) }
+            .map { "\($0) est ouvert" }
+    }
+
+    /// Les liens, les autres volumes et les zones protégées ne sont ni suivis ni lus.
+    private func read(_ directory: URL, key: PathKey, restricted: [PathKey], into measure: inout Measure) {
+        guard
+            let children = try? FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: Array(Self.keys))
+        else {
+            measure.hasUnreadableContent = true
+            return
+        }
+        for child in children {
+            let childKey = key.appending(child.lastPathComponent)
+            if restricted.contains(where: { childKey.isInside($0) }) { continue }
+            guard let values = try? child.resourceValues(forKeys: Self.keys) else {
+                measure.hasUnreadableContent = true
+                continue
+            }
+            if values.isSymbolicLink == true || values.isVolume == true { continue }
+
+            if let date = values.contentModificationDate {
+                measure.modificationDate = max(date, measure.modificationDate ?? date)
+            }
+            if values.isDirectory == true {
+                read(child, key: childKey, restricted: restricted, into: &measure)
+            } else {
+                measure.size += Int64(values.totalFileAllocatedSize ?? 0)
+            }
+        }
+    }
+}
