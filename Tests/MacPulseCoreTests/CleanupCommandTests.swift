@@ -136,6 +136,28 @@ private func pipFixture() throws -> (Fixture, FakeRunner) {
     #expect(FileManager.default.fileExists(atPath: path(fixture, "Library/Caches/pip/http/a")))
 }
 
+@Test func timedOutCleanCommandIsJournaledAsFailure() throws {
+    let (fixture, runner) = try pipFixture()
+    runner.replies["pip cache purge"] = .timedOut
+    let chosen = try candidate(fixture, "pip")
+
+    let results = executor(fixture).execute(selection: [chosen], trasher: FailingTrasher(), runner: runner)
+
+    #expect(results.map(\.outcome) == [.failed("délai dépassé")])
+    #expect(FileManager.default.fileExists(atPath: path(fixture, "Library/Caches/pip/http/a")))
+}
+
+@Test func timedOutQueryCommandIsJournaledAsFailure() throws {
+    let (fixture, runner) = try pipFixture()
+    runner.replies["pip cache dir"] = .timedOut
+    let chosen = try candidate(fixture, "pip")
+
+    let results = executor(fixture).execute(selection: [chosen], trasher: FailingTrasher(), runner: runner)
+
+    #expect(results.map(\.outcome) == [.failed("délai dépassé")])
+    #expect(FileManager.default.fileExists(atPath: path(fixture, "Library/Caches/pip/http/a")))
+}
+
 @Test func eachToolUsesItsOwnFixedCommand() throws {
     // (règle, dossier, réponse de l'outil, commandes attendues)
     let cases: [(String, String, String, [String])] = [
