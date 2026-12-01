@@ -159,7 +159,9 @@ public struct StorageScanner: Sendable {
             }
             return total
         }
-        // Un fichier à plusieurs liens durs n'occupe l'espace qu'une fois : les autres noms valent 0.
+        // Un fichier à plusieurs liens durs n'occupe l'espace qu'une fois : la taille va au premier nom
+        // rencontré (selon l'ordre de parcours, acceptable pour l'affichage), les autres valent 0.
+        // Les clones APFS (espace partagé sans lien dur) ne sont pas détectés : taille surestimée.
         let size = seen.shouldCount(url) ? Int64(values.totalFileAllocatedSize ?? 0) : 0
         report.sizeByCategory[StorageCategory.of(components: components), default: 0] += size
         return size
