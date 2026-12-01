@@ -3,10 +3,11 @@ import SwiftUI
 @main
 struct MacPulseApp: App {
     @State private var model = AppModel()
+    @State private var storage = StorageModel()
 
     var body: some Scene {
         Window(Texts.appName, id: WindowID.main) {
-            MainView(model: model)
+            MainView(model: model, storage: storage)
                 .frame(minWidth: 720, minHeight: 460)
         }
 

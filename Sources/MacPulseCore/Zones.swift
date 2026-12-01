@@ -1,0 +1,84 @@
+import Foundation
+
+/// Ce que l'application a le droit de faire dans un dossier.
+public enum Zone: String, Codable, Sendable, CaseIterable {
+    case normal
+    case buildOnly
+    case excluded
+
+    var strictness: Int {
+        switch self {
+        case .normal: 0
+        case .buildOnly: 1
+        case .excluded: 2
+        }
+    }
+}
+
+public struct ZoneFolder: Codable, Equatable, Sendable, Identifiable {
+    public let path: String
+    public var zone: Zone
+
+    public var id: String { path }
+}
+
+/// Chemin comparable : liens résolus, casse et accents composés ignorés (APFS ne les distingue pas par défaut).
+struct PathKey: Equatable {
+    let components: [String]
+
+    init(_ url: URL) {
+        components = Self.canonical(url).pathComponents
+            .filter { $0 != "/" }
+            .map { $0.precomposedStringWithCanonicalMapping.lowercased() }
+    }
+
+    static func canonical(_ url: URL) -> URL {
+        url.standardizedFileURL.resolvingSymlinksInPath()
+    }
+
+    func isInside(_ other: PathKey) -> Bool {
+        components.starts(with: other.components)
+    }
+}
+
+public struct ZoneConfiguration: Codable, Equatable, Sendable {
+    public private(set) var folders: [ZoneFolder]
+
+    public init(folders: [ZoneFolder] = []) {
+        self.folders = folders
+    }
+
+    public mutating func set(_ url: URL, zone: Zone) {
+        let key = PathKey(url)
+        folders.removeAll { PathKey(URL(filePath: $0.path)) == key }
+        folders.append(ZoneFolder(path: PathKey.canonical(url).path(percentEncoded: false), zone: zone))
+    }
+
+    public mutating func remove(_ folder: ZoneFolder) {
+        folders.removeAll { $0.path == folder.path }
+    }
+
+    /// La règle la plus stricte parmi les dossiers parents. `nil` : hors de tout dossier choisi, donc interdit.
+    public func zone(for url: URL) -> Zone? {
+        let key = PathKey(url)
+        return
+            folders
+            .filter { key.isInside(PathKey(URL(filePath: $0.path))) }
+            .map(\.zone)
+            .max { $0.strictness < $1.strictness }
+    }
+
+    /// Dossiers à analyser, sans ceux qu'une règle plus stricte couvre ni les doublons imbriqués.
+    public var scanRoots: [URL] {
+        let allowed =
+            folders
+            .map { URL(filePath: $0.path, directoryHint: .isDirectory) }
+            .filter { zone(for: $0) == .normal }
+            .sorted { PathKey($0).components.count < PathKey($1).components.count }
+        return allowed.reduce(into: []) { roots, url in
+            if !roots.contains(where: { PathKey(url).isInside(PathKey($0)) }) {
+                roots.append(url)
+            }
+        }
+    }
+}

@@ -3,8 +3,11 @@
 Application macOS pour suivre et libérer l'espace disque, puis ranger ses fichiers. Nom de travail.
 
 ## État
-Fondations seulement : espace libre dans la barre de menus et fenêtre avec les rubriques à venir.
-Aucun fichier n'est analysé, déplacé ni supprimé.
+- Espace libre dans la barre de menus et à l'accueil.
+- Réglages : choix des dossiers à analyser, limités aux compilations, ou exclus.
+- Stockage : analyse en lecture seule des dossiers choisis, par catégorie et par élément.
+
+Rien n'est déplacé ni supprimé.
 
 ## Principes
 - Rien n'est supprimé ni déplacé sans un choix explicite.

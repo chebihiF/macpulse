@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainView: View {
     let model: AppModel
+    let storage: StorageModel
     @State private var selection: AppSection? = .home
 
     var body: some View {
@@ -19,7 +20,11 @@ struct MainView: View {
 
     @ViewBuilder
     private func detail(_ section: AppSection) -> some View {
-        if section == .home {
+        if section == .storage {
+            StorageView(storage: storage) { selection = .settings }
+        } else if section == .settings {
+            SettingsView(storage: storage)
+        } else if section == .home {
             ScrollView {
                 DiskSummaryView(model: model)
                     .frame(maxWidth: 520, alignment: .leading)
