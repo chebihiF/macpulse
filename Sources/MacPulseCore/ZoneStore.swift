@@ -18,7 +18,12 @@ public struct ZoneStore: Sendable {
     /// Fichier absent : aucune zone. Fichier illisible ou invalide : erreur, pour ne jamais perdre une exclusion.
     public func load() throws -> ZoneConfiguration {
         do {
-            return try JSONDecoder().decode(ZoneConfiguration.self, from: Data(contentsOf: file))
+            let configuration = try JSONDecoder().decode(ZoneConfiguration.self, from: Data(contentsOf: file))
+            // Un chemin vide ou relatif désignerait un dossier dépendant du contexte de lancement.
+            guard configuration.folders.allSatisfy({ $0.path.hasPrefix("/") }) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return configuration
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return ZoneConfiguration()
         }

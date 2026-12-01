@@ -33,6 +33,12 @@ import Testing
         #expect(zones.zone(for: base.appending(path: "secret-notes")) == .normal)
     }
 
+    /// Une exclusion écrite en NFD couvre le même nom écrit en NFC.
+    @Test func composedAndDecomposedAccentsMatch() {
+        let zones = configuration([("", .normal), ("priv\u{65}\u{301}", .excluded)])
+        #expect(zones.zone(for: base.appending(path: "priv\u{E9}/a")) == .excluded)
+    }
+
     @Test func nestedRootsAreScannedOnce() {
         let zones = configuration([("docs/a", .normal), ("docs", .normal)])
         #expect(zones.scanRoots.map(\.lastPathComponent) == ["docs"])

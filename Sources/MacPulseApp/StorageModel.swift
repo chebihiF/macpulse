@@ -22,11 +22,21 @@ final class StorageModel {
 
     init(store: ZoneStore = .standard) {
         self.store = store
+        reload()
+    }
+
+    /// Relit le fichier : une exclusion ajoutée ailleurs doit s'appliquer avant d'analyser ou d'écrire.
+    @discardableResult
+    private func reload() -> Bool {
         do {
             configuration = try store.load()
+            configurationUnreadable = false
         } catch {
             configurationUnreadable = true
+            cancel()
+            scan = .idle
         }
+        return !configurationUnreadable
     }
 
     func set(_ url: URL, zone: Zone) {
@@ -39,7 +49,7 @@ final class StorageModel {
 
     /// Une configuration illisible n'est jamais écrasée. Tout changement annule l'analyse et son résultat.
     private func update(_ change: (inout ZoneConfiguration) -> Void) {
-        guard !configurationUnreadable else { return }
+        guard !configurationUnreadable, reload() else { return }
         var updated = configuration
         change(&updated)
         cancel()
@@ -53,8 +63,9 @@ final class StorageModel {
         }
     }
 
+    /// Pas d'analyse tant qu'un changement n'est pas enregistré : il pouvait ajouter une exclusion.
     func start() {
-        guard !configurationUnreadable else { return }
+        guard !configurationUnreadable, !saveFailed, reload() else { return }
         cancel()
         scan = .running
         let scanner = StorageScanner(configuration: configuration)

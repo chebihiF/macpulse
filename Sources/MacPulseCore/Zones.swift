@@ -27,9 +27,25 @@ struct PathKey: Equatable {
     let components: [String]
 
     init(_ url: URL) {
-        components = Self.canonical(url).pathComponents
-            .filter { $0 != "/" }
-            .map { $0.precomposedStringWithCanonicalMapping.lowercased() }
+        components = Self.normalized(Self.canonical(url).pathComponents)
+    }
+
+    private init(components: [String]) {
+        self.components = components
+    }
+
+    /// Chemin tel qu'écrit, sans interroger le disque.
+    static func literal(_ path: String) -> PathKey {
+        PathKey(components: normalized(URL(filePath: path).pathComponents))
+    }
+
+    /// Ajoute un nom sans interroger le disque : un lien n'est donc pas résolu.
+    func appending(_ name: String) -> PathKey {
+        PathKey(components: components + Self.normalized([name]))
+    }
+
+    private static func normalized(_ names: [String]) -> [String] {
+        names.filter { $0 != "/" }.map { $0.precomposedStringWithCanonicalMapping.lowercased() }
     }
 
     static func canonical(_ url: URL) -> URL {

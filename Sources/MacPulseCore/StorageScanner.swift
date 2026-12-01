@@ -50,10 +50,18 @@ public struct StorageScanner: Sendable {
         let restricted = configuration.folders
             .filter { $0.zone != .normal }
             .map { (key: PathKey(URL(filePath: $0.path)), zone: $0.zone) }
+        // Un dossier choisi devenu un lien (lui ou un parent) mènerait ailleurs : il n'est pas lu.
+        let key = PathKey(root)
+        guard key == PathKey.literal(root.path(percentEncoded: false)) else {
+            report.unreadableCount += 1
+            return
+        }
         let root = PathKey.canonical(root)
 
         for child in children(of: root, report: &report) {
-            if let size = try measure(child, components: [root.lastPathComponent], restricted: restricted, &report) {
+            if let size = try measure(
+                child, parent: key, components: [root.lastPathComponent], restricted: restricted, &report)
+            {
                 let isDirectory = (try? child.resourceValues(forKeys: Self.keys))?.isDirectory ?? false
                 report.items.append(StorageItem(url: child, size: size, isDirectory: isDirectory))
             }
@@ -72,23 +80,22 @@ public struct StorageScanner: Sendable {
 
     /// `nil` : élément non mesuré (interdit, lien symbolique, autre volume ou illisible).
     private func measure(
-        _ url: URL, components: [String], restricted: [(key: PathKey, zone: Zone)], _ report: inout ScanReport
+        _ url: URL, parent: PathKey, components: [String], restricted: [(key: PathKey, zone: Zone)],
+        _ report: inout ScanReport
     ) throws -> Int64? {
         try Task.checkCancellation()
 
-        // Les zones sont vérifiées avant toute lecture de l'élément.
+        // Les zones sont vérifiées avant toute lecture de l'élément, sans résoudre de lien.
         let components = components + [url.lastPathComponent]
-        if !restricted.isEmpty {
-            let key = PathKey(url)
-            let zones = restricted.filter { key.isInside($0.key) }.map(\.zone)
-            if zones.contains(.excluded) {
-                report.excludedCount += 1
-                return nil
-            }
-            if zones.contains(.buildOnly) {
-                report.buildOnlyCount += 1
-                return nil
-            }
+        let key = parent.appending(url.lastPathComponent)
+        let zones = restricted.filter { key.isInside($0.key) }.map(\.zone)
+        if zones.contains(.excluded) {
+            report.excludedCount += 1
+            return nil
+        }
+        if zones.contains(.buildOnly) {
+            report.buildOnlyCount += 1
+            return nil
         }
 
         guard let values = try? url.resourceValues(forKeys: Self.keys) else {
@@ -100,7 +107,8 @@ public struct StorageScanner: Sendable {
         if values.isDirectory == true {
             var total: Int64 = 0
             for child in children(of: url, report: &report) {
-                total += try measure(child, components: components, restricted: restricted, &report) ?? 0
+                total +=
+                    try measure(child, parent: key, components: components, restricted: restricted, &report) ?? 0
             }
             return total
         }

@@ -21,6 +21,12 @@ struct StorageView: View {
     var body: some View {
         if storage.configurationUnreadable {
             ContentUnavailableView(Texts.configUnreadable, systemImage: "exclamationmark.triangle")
+        } else if storage.saveFailed {
+            ContentUnavailableView {
+                Label(Texts.scanBlocked, systemImage: "exclamationmark.triangle")
+            } actions: {
+                Button(Texts.goToSettings, action: openSettings)
+            }
         } else if storage.configuration.scanRoots.isEmpty {
             ContentUnavailableView {
                 Label(Texts.noFolder, systemImage: "folder.badge.plus")

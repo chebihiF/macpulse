@@ -45,6 +45,7 @@ enum Texts {
     static let noFolder = "Aucun dossier choisi"
     static let noFolderHelp = "Ajoutez un dossier à analyser dans Réglages."
     static let goToSettings = "Ouvrir les réglages"
+    static let scanBlocked = "Analyse bloquée : le dernier changement de zones n'a pas été enregistré."
     static let configUnreadable = "La liste des dossiers est illisible. L'analyse est bloquée par sécurité."
     static let configNotSaved = "La modification n'a pas pu être enregistrée."
 
