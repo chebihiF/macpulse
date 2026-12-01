@@ -43,17 +43,33 @@ public struct CleanupPlanner: Sendable {
         var hasUnreadableContent = false
     }
 
+    /// Non annulable. La détection de processus est fragile (noms tronqués à 16 caractères) ; les tailles
+    /// de pnpm et uv sont possiblement surestimées ; `brew cleanup` agit hors du dossier personnel.
     public func plan() -> CleanupPlan {
         let running = probe.runningProcesses().map { Set($0.map { $0.lowercased() }) }
         let candidates = CleanupCatalog.rules.flatMap { rule in
-            rule.locations(home: home).compactMap { candidate(rule, at: $0, running: running) }
+            rule.locations(home: home).compactMap { try? inspect(rule, at: $0, running: running).get() }
         }
         return CleanupPlan(
             candidates: candidates.sorted { ($0.size, $1.rule.id) > ($1.size, $0.rule.id) })
     }
 
-    /// `nil` : emplacement absent, interdit, atteint par un lien ou sur un autre volume.
-    private func candidate(_ rule: CleanupRule, at location: URL, running: Set<String>?) -> CleanupCandidate? {
+    /// Motif pour lequel un emplacement n'est pas un candidat.
+    struct Rejection: Error, Equatable {
+        let reason: String
+    }
+
+    /// Réexamine un emplacement à l'instant présent (utilisé aussi juste avant une action).
+    /// Les processus sont relus à chaque appel.
+    func reinspect(_ rule: CleanupRule, at location: URL) -> Result<CleanupCandidate, Rejection> {
+        let running = probe.runningProcesses().map { Set($0.map { $0.lowercased() }) }
+        return inspect(rule, at: location, running: running)
+    }
+
+    /// Échec : emplacement absent, interdit, atteint par un lien ou sur un autre volume.
+    private func inspect(_ rule: CleanupRule, at location: URL, running: Set<String>?) -> Result<
+        CleanupCandidate, Rejection
+    > {
         // Les zones sont vérifiées sur le chemin écrit, avant toute lecture de l'emplacement.
         let key = PathKey.literal(location.path(percentEncoded: false))
         let folders = configuration.folders.map {
@@ -62,13 +78,14 @@ public struct CleanupPlanner: Sendable {
         let restricted = folders.filter { $0.zone != .normal }.flatMap { [$0.written, $0.resolved] }
         guard folders.contains(where: { $0.zone == .normal && key.isInside($0.written) }),
             !restricted.contains(where: { key.isInside($0) })
-        else { return nil }
+        else { return .failure(Rejection(reason: "dossier hors zone autorisée")) }
 
         // Un emplacement ou un parent devenu un lien mènerait ailleurs.
-        guard PathKey(location) == key, !crossesVolume(location),
-            let values = try? location.resourceValues(forKeys: Self.keys),
-            values.isDirectory == true, values.isSymbolicLink != true
-        else { return nil }
+        guard PathKey(location) == key else { return .failure(Rejection(reason: "lien symbolique")) }
+        guard !crossesVolume(location) else { return .failure(Rejection(reason: "autre volume")) }
+        guard let values = try? location.resourceValues(forKeys: Self.keys), values.isDirectory == true,
+            values.isSymbolicLink != true
+        else { return .failure(Rejection(reason: "emplacement absent ou lien symbolique")) }
 
         var measure = Measure(modificationDate: values.contentModificationDate)
         read(location, key: key, restricted: restricted, into: &measure)
@@ -82,9 +99,10 @@ public struct CleanupPlanner: Sendable {
             } else {
                 processReason(rule, running: running)
             }
-        return CleanupCandidate(
-            rule: rule, location: location, size: measure.size, creationDate: values.creationDate,
-            modificationDate: measure.modificationDate, lastUsedDate: nil, blockedReason: blockedReason)
+        return .success(
+            CleanupCandidate(
+                rule: rule, location: location, size: measure.size, creationDate: values.creationDate,
+                modificationDate: measure.modificationDate, lastUsedDate: nil, blockedReason: blockedReason))
     }
 
     /// Vrai si un dossier entre le dossier personnel et l'emplacement est un point de montage.
