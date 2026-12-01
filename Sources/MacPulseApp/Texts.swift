@@ -62,6 +62,7 @@ enum Texts {
     static let unreadable = "illisibles"
     static let excluded = "exclus"
     static let buildOnly = "en compilations seulement"
+    static let cloud = "non téléchargés (iCloud)"
 
     static let development = "Développement"
     static let applications = "Applications"
