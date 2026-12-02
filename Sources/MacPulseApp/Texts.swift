@@ -29,6 +29,28 @@ enum Texts {
     static let filingHint = "Ranger vos fichiers après un rapport d'impact."
     static let backupHint = "Suivre la protection de vos documents."
     static let journalHint = "Relire chaque action effectuée."
+    static let journalEmpty = "Aucune action n'a été faite"
+    static let journalEmptyHelp = "Les actions de nettoyage apparaîtront ici."
+    static let journalUnreadable = "Le journal est illisible"
+    static let journalUnreadableHelp = "Le fichier n'a pas été modifié."
+
+    static func journalAction(_ action: String) -> String {
+        switch action {
+        case "trash": "Mis à la corbeille"
+        case let value where value.hasPrefix("command"): "Nettoyé par l'outil"
+        default: action
+        }
+    }
+
+    static func journalResult(_ result: String) -> String {
+        if result == "done" { return "Fait" }
+        if result == "intention" { return "Interrompu avant la fin" }
+        if let reason = result.split(separator: ": ", maxSplits: 1).dropFirst().first {
+            return result.hasPrefix("skipped") ? "Ignoré : \(reason)" : "Échec : \(reason)"
+        }
+        return result
+    }
+
     static let settingsHint = "Choisir les dossiers autorisés et les alertes."
 
     static let foldersTitle = "Vos dossiers"
