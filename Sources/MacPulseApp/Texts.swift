@@ -75,3 +75,36 @@ enum Texts {
     static let archives = "Archives et installateurs"
     static let other = "Autres"
 }
+
+/// Textes de l'écran Nettoyage.
+extension Texts {
+    static let cleanupFound = "Caches trouvés"
+    static let cleanupFoundIn = "dans vos dossiers « à analyser »"
+    static let cleanupHelp = "Lecture seule : rien n'est supprimé ni déplacé."
+    static let cleanupRunning = "Recherche des caches…"
+    static let cleanupFailed = "La recherche a échoué."
+    static let cleanupAccessDenied =
+        "Certains éléments ne peuvent pas être lus : MacPulse n'y touche pas."
+    static let cleanupEmpty = "Aucun cache dans vos dossiers autorisés"
+    static let cleanupEmptyHelp =
+        "MacPulse ne cherche que dans les dossiers « à analyser ». Choisissez-en un dans Réglages, par exemple votre dossier personnel."
+    static let cleanupSearch = "Chercher"
+    static let cleanupSearchAgain = "Chercher de nouveau"
+    static let cleanupConfigUnreadable = "La liste des dossiers est illisible. La recherche est bloquée par sécurité."
+
+    static let riskSafe = "sûr"
+    static let riskCheck = "à vérifier"
+    static let blockedPrefix = "Bloqué : "
+    static let disabledPrefix = "Désactivé : "
+    static let brewDisabledReason = "il agit hors de votre dossier personnel."
+    static let locationLabel = "Emplacement"
+    static let modifiedLabel = "Modifié"
+    static let createdLabel = "Créé"
+    static let lastUsedUnknown = "Dernier usage : inconnu"
+    static let originLine = "Origine : cache créé par l'outil lui-même."
+    static let backTrash = "Retour : depuis la corbeille."
+    static let backRecreated = "Retour : l'outil le recrée au besoin."
+    static let backPermanent = "Définitif : aucun retour arrière."
+    static let skippedTitle = "Caches ignorés"
+    static let skippedHelp = "Ces caches ne sont pas proposés, pour la raison indiquée."
+}
