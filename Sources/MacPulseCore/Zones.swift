@@ -70,12 +70,15 @@ public struct ZoneConfiguration: Codable, Equatable, Sendable {
     public mutating func set(_ url: URL, zone: Zone, identity: (URL) -> FileKey? = ZoneConfiguration.identity) {
         let key = PathKey(url)
         let path = PathKey.canonical(url).path(percentEncoded: false)
-        let newIdentity = identity(url)
+        let written = PathKey.literal(path)
+        let newIdentity = identity(URL(filePath: path))
         folders.removeAll { folder in
-            let existing = URL(filePath: folder.path)
-            guard PathKey(existing) == key else { return false }
+            guard PathKey(URL(filePath: folder.path)) == key else { return false }
             if folder.path == path { return true }
-            guard let newIdentity, let old = identity(existing) else { return false }
+            // Seule la casse peut différer : un lien menant ici ne doit jamais effacer une règle.
+            guard PathKey.literal(folder.path) == written,
+                let newIdentity, let old = identity(URL(filePath: folder.path))
+            else { return false }
             return old == newIdentity
         }
         folders.append(ZoneFolder(path: path, zone: zone))
@@ -89,7 +92,7 @@ public struct ZoneConfiguration: Codable, Equatable, Sendable {
 
     public static func identity(_ url: URL) -> FileKey? {
         var info = stat()
-        guard lstat(PathKey.canonical(url).path(percentEncoded: false), &info) == 0 else { return nil }
+        guard lstat(url.path(percentEncoded: false), &info) == 0 else { return nil }
         return FileKey(device: Int64(info.st_dev), inode: UInt64(info.st_ino))
     }
 

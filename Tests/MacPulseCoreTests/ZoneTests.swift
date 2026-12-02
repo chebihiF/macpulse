@@ -78,6 +78,39 @@ import Testing
         #expect(zones.zone(for: base.appending(path: "docs")) == .excluded)
     }
 
+    @Test func aLinkReplacingAnExcludedFolderDoesNotEraseItsRule() throws {
+        let fixture = try Fixture()
+        let docs = fixture.url("a/docs")
+        let target = fixture.url("b/x")
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        var zones = ZoneConfiguration()
+        zones.set(docs, zone: .excluded)
+        try FileManager.default.removeItem(at: docs)
+        try FileManager.default.createSymbolicLink(at: docs, withDestinationURL: target)
+        zones.set(target, zone: .normal)
+        #expect(zones.folders.count == 2)
+        #expect(zones.zone(for: target.appending(path: "f")) == .excluded)
+    }
+
+    @Test func realDiskCaseVariantNeverLoosensARule() throws {
+        let fixture = try Fixture()
+        let docs = fixture.url("docs")
+        try FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+        var zones = ZoneConfiguration()
+        zones.set(docs, zone: .excluded)
+        zones.add(.success(fixture.url("DOCS")), zone: .normal)
+        let sameFolder = ZoneConfiguration.identity(docs) == ZoneConfiguration.identity(fixture.url("DOCS"))
+        if sameFolder {
+            #expect(zones.folders.count == 1)
+            #expect(zones.zone(for: fixture.url("Docs/a")) == .normal)
+        } else {
+            #expect(zones.folders.count == 2)
+            #expect(zones.zone(for: fixture.url("Docs/a")) == .excluded)
+            #expect(zones.zone(for: docs.appending(path: "a")) == .excluded)
+        }
+    }
+
     @Test func realIdentityDistinguishesFiles() throws {
         let fixture = try Fixture()
         let a = fixture.url("a")
