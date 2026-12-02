@@ -67,7 +67,7 @@ import Testing
         zones.set(base.appending(path: "docs"), zone: .excluded, identity: byName)
         zones.set(base.appending(path: "Docs"), zone: .normal, identity: byName)
         #expect(zones.folders.count == 2)
-        #expect(zones.zone(for: base.appending(path: "docs/a")) == .excluded)
+        #expect(zones.zone(for: base.appending(path: "Docs/a")) == .excluded)
     }
 
     @Test func unreadableIdentityFailsClosed() {
