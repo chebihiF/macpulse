@@ -27,12 +27,12 @@ public struct ScanReport: Equatable, Sendable {
 
 public struct RootNotAllowed: Error, Equatable {}
 
-/// L'interdiction de télécharger n'a pas pu être posée : rien n'est lu.
 /// Des règles ne trouvent plus leur dossier et l'utilisateur ne l'a pas confirmé : rien n'est analysé.
 public struct UnresolvedRules: Error, Equatable {
     public let paths: [String]
 }
 
+/// L'interdiction de télécharger n'a pas pu être posée : rien n'est lu.
 public struct CloudPolicyUnavailable: Error, Equatable {}
 
 /// Mesure l'espace occupé. Lecture des métadonnées uniquement : rien n'est ouvert, modifié ni supprimé.

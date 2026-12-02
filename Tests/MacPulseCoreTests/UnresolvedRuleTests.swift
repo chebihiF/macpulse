@@ -63,4 +63,39 @@ import Testing
         try fixture.file("secret")
         #expect(zones.unresolvedRules.count == 1)
     }
+
+    @Test func buildOnlyRuleIsReported() throws {
+        let fixture = try Fixture()
+        try fixture.file("code/a.txt")
+        var zones = ZoneConfiguration()
+        zones.set(fixture.url("code"), zone: .buildOnly)
+        try FileManager.default.removeItem(at: fixture.url("code"))
+        #expect(zones.unresolvedRules.map(\.zone) == [.buildOnly])
+    }
+
+    @Test func confirmingOnlyOneOfTwoMissingRulesStillBlocks() throws {
+        let fixture = try Fixture()
+        var zones = try setUp(fixture)
+        try fixture.file("other/c.txt")
+        zones.set(fixture.url("other"), zone: .excluded)
+        try FileManager.default.removeItem(at: fixture.url("secret"))
+        try FileManager.default.removeItem(at: fixture.url("other"))
+        let paths = zones.unresolvedRules.map(\.path)
+        #expect(paths.count == 2)
+        let scanner = StorageScanner(configuration: zones)
+        #expect(throws: UnresolvedRules(paths: [paths[1]])) {
+            try scanner.scanAll(confirmedUnresolved: [paths[0]])
+        }
+        #expect(throws: Never.self) { try scanner.scanAll(confirmedUnresolved: Set(paths)) }
+    }
+
+    @Test func parentReplacedByALinkIsReported() throws {
+        let fixture = try Fixture()
+        try fixture.file("parent/secret/b.txt")
+        var zones = ZoneConfiguration()
+        zones.set(fixture.url("parent/secret"), zone: .excluded)
+        try FileManager.default.moveItem(at: fixture.url("parent"), to: fixture.url("moved"))
+        try FileManager.default.createSymbolicLink(at: fixture.url("parent"), withDestinationURL: fixture.url("moved"))
+        #expect(zones.unresolvedRules.count == 1)
+    }
 }
