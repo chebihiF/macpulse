@@ -44,10 +44,50 @@ import Testing
         #expect(zones.scanRoots.map(\.lastPathComponent) == ["docs"])
     }
 
-    @Test func settingAFolderAgainReplacesItsZone() {
-        let zones = configuration([("docs", .normal), ("DOCS", .excluded)])
+    @Test func settingTheSameWrittenFolderAgainReplacesItsZone() {
+        let zones = configuration([("docs", .normal), ("docs", .excluded)])
         #expect(zones.folders.count == 1)
         #expect(zones.folders.first?.zone == .excluded)
+    }
+
+    @Test func sameIdentityDifferentCaseReplaces() {
+        var zones = ZoneConfiguration()
+        let same: (URL) -> ZoneConfiguration.FileKey? = { _ in .init(device: 1, inode: 7) }
+        zones.set(base.appending(path: "docs"), zone: .normal, identity: same)
+        zones.set(base.appending(path: "DOCS"), zone: .excluded, identity: same)
+        #expect(zones.folders.count == 1)
+        #expect(zones.folders.first?.zone == .excluded)
+    }
+
+    @Test func differentIdentityKeepsBothRulesAndStrictestWins() {
+        var zones = ZoneConfiguration()
+        let byName: (URL) -> ZoneConfiguration.FileKey? = {
+            .init(device: 1, inode: $0.lastPathComponent == "docs" ? 1 : 2)
+        }
+        zones.set(base.appending(path: "docs"), zone: .excluded, identity: byName)
+        zones.set(base.appending(path: "Docs"), zone: .normal, identity: byName)
+        #expect(zones.folders.count == 2)
+        #expect(zones.zone(for: base.appending(path: "docs/a")) == .excluded)
+    }
+
+    @Test func unreadableIdentityFailsClosed() {
+        var zones = ZoneConfiguration()
+        zones.set(base.appending(path: "docs"), zone: .excluded, identity: { _ in nil })
+        zones.set(base.appending(path: "Docs"), zone: .normal, identity: { _ in nil })
+        #expect(zones.folders.count == 2)
+        #expect(zones.zone(for: base.appending(path: "docs")) == .excluded)
+    }
+
+    @Test func realIdentityDistinguishesFiles() throws {
+        let fixture = try Fixture()
+        let a = fixture.url("a")
+        let b = fixture.url("b")
+        try FileManager.default.createDirectory(at: a, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
+        #expect(ZoneConfiguration.identity(a) != nil)
+        #expect(ZoneConfiguration.identity(a) == ZoneConfiguration.identity(a))
+        #expect(ZoneConfiguration.identity(a) != ZoneConfiguration.identity(b))
+        #expect(ZoneConfiguration.identity(fixture.url("none")) == nil)
     }
 }
 
