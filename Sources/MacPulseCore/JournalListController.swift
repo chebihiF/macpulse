@@ -44,9 +44,13 @@ public final class JournalListController {
             return .loaded([])
         }
         guard let all = try? journal.entries() else { return .failed }
-        // Une « intention » suivie de son résultat n'est qu'une étape : on ne garde que le résultat.
-        let finished = Set(all.filter { $0.result != "intention" }.map { "\($0.ruleID)\u{0}\($0.path)" })
-        let shown = all.filter { $0.result != "intention" || !finished.contains("\($0.ruleID)\u{0}\($0.path)") }
+        func key(_ entry: JournalEntry) -> String { "\(entry.ruleID)\u{0}\(entry.path)" }
+        // Une « intention » suivie, plus tard, de son résultat n'est qu'une étape : on ne garde que le résultat.
+        var lastFinished: [String: Int] = [:]
+        for (index, entry) in all.enumerated() where entry.result != "intention" { lastFinished[key(entry)] = index }
+        let shown = all.enumerated().filter { index, entry in
+            entry.result != "intention" || (lastFinished[key(entry)] ?? -1) < index
+        }.map(\.element)
         return .loaded(
             shown.enumerated().sorted { ($0.element.date, $0.offset) > ($1.element.date, $1.offset) }.map(\.element))
     }

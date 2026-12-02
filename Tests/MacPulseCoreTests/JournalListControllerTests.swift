@@ -37,6 +37,18 @@ import Testing
         #expect(controller.state == .loaded([entry(1, "b", "intention"), entry(0, "a", "done")]))
     }
 
+    @Test func keepsInterruptedIntentionAfterOlderDone() async throws {
+        let fixture = try Fixture()
+        let journal = CleanupJournal(url: fixture.url("journal.jsonl"))
+        try journal.prepare()
+        try journal.append(entry(0, "a", "done"))
+        try journal.append(entry(1, "a", "intention"))
+        let controller = JournalListController(journal: journal)
+        controller.load()
+        await controller.waitForLoad()
+        #expect(controller.state == .loaded([entry(1, "a", "intention"), entry(0, "a", "done")]))
+    }
+
     @Test func missingJournalIsEmptyAndNotCreated() async throws {
         let fixture = try Fixture()
         let url = fixture.url("none/journal.jsonl")
