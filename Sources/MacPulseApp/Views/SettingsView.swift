@@ -15,6 +15,7 @@ extension Zone {
 struct SettingsView: View {
     let storage: StorageModel
     @State private var adding: Zone?
+    @State private var choosing = false
 
     var body: some View {
         Form {
@@ -36,21 +37,28 @@ struct SettingsView: View {
                 Text(Texts.foldersHelp)
             }
             Menu(Texts.addFolder) {
-                Button(Texts.addToAnalyze) { adding = .normal }
-                Button(Texts.addBuildOnly) { adding = .buildOnly }
-                Button(Texts.addExcluded) { adding = .excluded }
+                Button(Texts.addToAnalyze) { choose(.normal) }
+                Button(Texts.addBuildOnly) { choose(.buildOnly) }
+                Button(Texts.addExcluded) { choose(.excluded) }
             }
             .disabled(storage.configurationUnreadable)
         }
         .formStyle(.grouped)
         .fileImporter(
-            isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } }),
-            allowedContentTypes: [.folder]
-        ) { [zone = adding] result in
-            if let zone, case .success(let url) = result {
+            isPresented: $choosing,
+            allowedContentTypes: [.folder, .package, .application]
+        ) { result in
+            // La zone reste mémorisée jusqu'au retour du sélecteur : on ne la perd jamais.
+            if case .success(let url) = result, let zone = adding {
                 storage.set(url, zone: zone)
             }
+            adding = nil
         }
+    }
+
+    private func choose(_ zone: Zone) {
+        adding = zone
+        choosing = true
     }
 
     private func row(_ folder: ZoneFolder) -> some View {
