@@ -72,3 +72,38 @@ import Testing
         #expect(throws: (any Error).self) { try ZoneStore(file: fixture.url("zones.json")).load() }
     }
 }
+
+@Suite struct ZoneSelectionTests {
+    @Test func aPackageCanBeExcluded() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "demo-\(UUID().uuidString)")
+        let package = dir.appending(path: "Demo.photoslibrary")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var zones = ZoneConfiguration()
+        let added = zones.add(.success(package), zone: .excluded)
+        #expect(added)
+        #expect(zones.zone(for: package.appending(path: "originals/a.jpg")) == .excluded)
+    }
+
+    @Test func theZoneBeingAddedIsNeverLost() {
+        var zones = ZoneConfiguration()
+        let url = URL(filePath: "/demo/home/work")
+        let added = zones.add(.success(url), zone: .excluded)
+        #expect(added)
+        #expect(zones.zone(for: url) == .excluded)
+    }
+
+    @Test func withoutAPendingZoneNothingIsAddedAndItIsReported() {
+        var zones = ZoneConfiguration()
+        let added = zones.add(.success(URL(filePath: "/demo/home")), zone: nil)
+        #expect(!added)
+        #expect(zones.folders.isEmpty)
+    }
+
+    @Test func aCancelledChoiceAddsNothing() {
+        var zones = ZoneConfiguration()
+        let added = zones.add(.failure(CocoaError(.userCancelled)), zone: .excluded)
+        #expect(!added)
+        #expect(zones.folders.isEmpty)
+    }
+}

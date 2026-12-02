@@ -70,6 +70,14 @@ public struct ZoneConfiguration: Codable, Equatable, Sendable {
         folders.append(ZoneFolder(path: PathKey.canonical(url).path(percentEncoded: false), zone: zone))
     }
 
+    /// Ajoute le choix du sélecteur. `false` : rien d'ajouté (annulation, ou zone en cours d'ajout inconnue).
+    @discardableResult
+    public mutating func add(_ selection: Result<URL, any Error>, zone: Zone?) -> Bool {
+        guard let zone, case .success(let url) = selection else { return false }
+        set(url, zone: zone)
+        return true
+    }
+
     public mutating func remove(_ folder: ZoneFolder) {
         folders.removeAll { $0.path == folder.path }
     }
