@@ -80,7 +80,7 @@ enum Texts {
 extension Texts {
     static let cleanupFound = "Caches trouvés"
     static let cleanupFoundIn = "dans vos dossiers « à analyser »"
-    static let cleanupHelp = "Lecture seule : rien n'est supprimé ni déplacé."
+    static let cleanupHelp = "Rien n'est coché ni supprimé sans votre confirmation."
     static let cleanupRunning = "Recherche des caches…"
     static let cleanupFailed = "La recherche a échoué."
     static let cleanupAccessDenied =
@@ -107,4 +107,25 @@ extension Texts {
     static let backPermanent = "Définitif : aucun retour arrière."
     static let skippedTitle = "Caches ignorés"
     static let skippedHelp = "Ces caches ne sont pas proposés, pour la raison indiquée."
+
+    static let nothingChosen = "Aucun élément choisi"
+    static let cleanButton = "Nettoyer…"
+    static let confirm = "Confirmer"
+    static let done = "Terminé"
+    static let chosenCount = "éléments choisis"
+    static let trashedHeading = "Sera mis à la corbeille"
+    static let permanentHeading = "Sera supprimé définitivement"
+    static let emptyTrashNote = "L'espace n'est libéré qu'après avoir vidé la corbeille vous-même."
+    static let permanentNote = "Effacé pour de bon par l'outil ; recréé par retéléchargement."
+    static let cleaning = "Nettoyage en cours…"
+    static let resultTitle = "Résultat du nettoyage"
+    static let resultDone = "fait"
+    static let resultDonePermanent = "supprimé définitivement"
+    static let resultDoneTrash = "dans la corbeille"
+    static let resultSkipped = "Ignoré : "
+    static let resultFailed = "Échec : "
+
+    static func cleanQuestion(count: Int, size: String) -> String {
+        "Nettoyer \(count) élément\(count > 1 ? "s" : "") (environ \(size)) ?"
+    }
 }

@@ -11,8 +11,24 @@ public struct CleanupCandidate: Equatable, Sendable, Identifiable {
     /// `nil` : inconnue. La date d'accès du système n'est pas fiable et n'est pas utilisée.
     public let lastUsedDate: Date?
     public let blockedReason: String?
+    /// Vrai si le contenu n'a pas pu être lu entièrement (la vue n'a pas à lire le motif).
+    public let hasUnreadableContent: Bool
 
     public var id: URL { location }
+
+    public init(
+        rule: CleanupRule, location: URL, size: Int64, creationDate: Date?, modificationDate: Date?,
+        lastUsedDate: Date?, blockedReason: String?, hasUnreadableContent: Bool = false
+    ) {
+        self.rule = rule
+        self.location = location
+        self.size = size
+        self.creationDate = creationDate
+        self.modificationDate = modificationDate
+        self.lastUsedDate = lastUsedDate
+        self.blockedReason = blockedReason
+        self.hasUnreadableContent = hasUnreadableContent
+    }
 }
 
 public struct CleanupPlan: Equatable, Sendable {
@@ -20,6 +36,8 @@ public struct CleanupPlan: Equatable, Sendable {
     public let candidates: [CleanupCandidate]
     /// Règles dont un emplacement a été écarté, avec le motif. Un emplacement simplement absent n'y figure pas.
     public let skipped: [CleanupSkip]
+
+    public var hasUnreadableContent: Bool { candidates.contains { $0.hasUnreadableContent } }
 
     public init(candidates: [CleanupCandidate], skipped: [CleanupSkip] = []) {
         self.candidates = candidates
@@ -132,7 +150,8 @@ public struct CleanupPlanner: Sendable {
         return .success(
             CleanupCandidate(
                 rule: rule, location: location, size: measure.size, creationDate: values.creationDate,
-                modificationDate: measure.modificationDate, lastUsedDate: nil, blockedReason: blockedReason))
+                modificationDate: measure.modificationDate, lastUsedDate: nil, blockedReason: blockedReason,
+                hasUnreadableContent: measure.hasUnreadableContent))
     }
 
     /// Vrai si un dossier entre le dossier personnel et l'emplacement est un point de montage.
