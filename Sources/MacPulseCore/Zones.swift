@@ -64,10 +64,36 @@ public struct ZoneConfiguration: Codable, Equatable, Sendable {
         self.folders = folders
     }
 
-    public mutating func set(_ url: URL, zone: Zone) {
+    /// Remplace la règle du même dossier. Deux écritures qui ne diffèrent que par la casse peuvent être deux dossiers
+    /// distincts (volume sensible à la casse) : on ne remplace que si le chemin est identique ou si les deux
+    /// identités (volume + inode) sont lisibles et égales. Au moindre doute, les deux règles restent (la plus stricte prime).
+    public mutating func set(_ url: URL, zone: Zone, identity: (URL) -> FileKey? = ZoneConfiguration.identity) {
         let key = PathKey(url)
-        folders.removeAll { PathKey(URL(filePath: $0.path)) == key }
-        folders.append(ZoneFolder(path: PathKey.canonical(url).path(percentEncoded: false), zone: zone))
+        let path = PathKey.canonical(url).path(percentEncoded: false)
+        let written = PathKey.literal(path)
+        let newIdentity = identity(URL(filePath: path))
+        folders.removeAll { folder in
+            guard PathKey(URL(filePath: folder.path)) == key else { return false }
+            if folder.path == path { return true }
+            // Seule la casse peut différer : un lien menant ici ne doit jamais effacer une règle.
+            guard PathKey.literal(folder.path) == written,
+                let newIdentity, let old = identity(URL(filePath: folder.path))
+            else { return false }
+            return old == newIdentity
+        }
+        folders.append(ZoneFolder(path: path, zone: zone))
+    }
+
+    /// Identité d'un fichier : volume et inode, sans suivre les liens. `nil` si illisible.
+    public struct FileKey: Equatable, Sendable {
+        let device: Int64
+        let inode: UInt64
+    }
+
+    public static func identity(_ url: URL) -> FileKey? {
+        var info = stat()
+        guard lstat(url.path(percentEncoded: false), &info) == 0 else { return nil }
+        return FileKey(device: Int64(info.st_dev), inode: UInt64(info.st_ino))
     }
 
     /// Ajoute le choix du sélecteur. `false` : rien d'ajouté (annulation, ou zone en cours d'ajout inconnue).
