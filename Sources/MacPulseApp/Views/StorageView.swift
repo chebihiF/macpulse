@@ -35,6 +35,15 @@ struct StorageView: View {
             } actions: {
                 Button(Texts.goToSettings, action: openSettings)
             }
+        } else if !storage.pendingUnresolved.isEmpty {
+            ContentUnavailableView {
+                Label(Texts.unresolvedTitle, systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(Texts.unresolvedHelp + "\n" + storage.pendingUnresolved.map(\.path).joined(separator: "\n"))
+            } actions: {
+                Button(Texts.goToSettings, action: openSettings)
+                Button(Texts.unresolvedConfirm) { storage.confirmUnresolved() }
+            }
         } else {
             content
         }

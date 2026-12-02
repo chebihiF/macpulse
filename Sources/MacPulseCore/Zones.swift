@@ -92,6 +92,20 @@ public struct ZoneConfiguration: Codable, Equatable, Sendable {
             .max { $0.strictness < $1.strictness }
     }
 
+    /// Règles de restriction (exclu, build seul) dont le dossier a disparu (renommé, déplacé, supprimé), n'est plus un dossier,
+    /// ou est devenu un lien menant ailleurs : elles ne protègent plus ce qu'elles protégeaient.
+    public var unresolvedRules: [ZoneFolder] {
+        folders.filter { folder in
+            // Un dossier autorisé introuvable ne protège rien et n'est pas lu : sans risque.
+            guard folder.zone != .normal else { return false }
+            let url = URL(filePath: folder.path)
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue
+            else { return true }
+            return PathKey(url) != PathKey.literal(folder.path)
+        }
+    }
+
     /// Dossiers à analyser, sans ceux qu'une règle plus stricte couvre ni les doublons imbriqués.
     public var scanRoots: [URL] {
         let allowed =

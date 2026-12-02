@@ -28,6 +28,11 @@ public struct ScanReport: Equatable, Sendable {
 public struct RootNotAllowed: Error, Equatable {}
 
 /// L'interdiction de télécharger n'a pas pu être posée : rien n'est lu.
+/// Des règles ne trouvent plus leur dossier et l'utilisateur ne l'a pas confirmé : rien n'est analysé.
+public struct UnresolvedRules: Error, Equatable {
+    public let paths: [String]
+}
+
 public struct CloudPolicyUnavailable: Error, Equatable {}
 
 /// Mesure l'espace occupé. Lecture des métadonnées uniquement : rien n'est ouvert, modifié ni supprimé.
@@ -65,7 +70,11 @@ public struct StorageScanner: Sendable {
         .isDirectoryKey, .isSymbolicLinkKey, .isVolumeKey, .totalFileAllocatedSizeKey,
     ]
 
-    public func scanAll() throws -> ScanReport {
+    /// Échec fermé : une règle introuvable non confirmée (`confirmedUnresolved`, chemins des règles) bloque toute l'analyse,
+    /// car le dossier protégé a pu être déplacé n'importe où dans les zones analysées.
+    public func scanAll(confirmedUnresolved: Set<String> = []) throws -> ScanReport {
+        let pending = configuration.unresolvedRules.map(\.path).filter { !confirmedUnresolved.contains($0) }
+        guard pending.isEmpty else { throw UnresolvedRules(paths: pending) }
         // La politique vaut pour ce fil seulement : l'analyse est synchrone et n'en change pas.
         let previous = getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD)
         guard previous >= 0, setMaterializationPolicy(IOPOL_MATERIALIZE_DATALESS_FILES_OFF) == 0 else {

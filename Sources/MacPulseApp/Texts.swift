@@ -52,6 +52,10 @@ enum Texts {
     static let analyze = "Analyser"
     static let analyzing = "Analyse en cours…"
     static let cancel = "Annuler"
+    static let unresolvedTitle = "Des règles d'exclusion ne trouvent plus leur dossier"
+    static let unresolvedHelp =
+        "Renommé, déplacé ou remplacé par un lien, il ne serait plus protégé. Rien n'est analysé sans votre confirmation."
+    static let unresolvedConfirm = "Analyser quand même"
     static let analyzeHelp = "Lecture seule : rien n'est modifié."
     static let scanFailed = "L'analyse a échoué."
     static let analyzedTotal = "Espace occupé dans vos dossiers"

@@ -17,6 +17,12 @@ final class StorageModel {
     private(set) var saveFailed = false
     private(set) var scan: Scan = .idle
 
+    /// Règles d'exclusion dont le dossier est introuvable et que l'utilisateur n'a pas confirmées.
+    var pendingUnresolved: [ZoneFolder] {
+        configuration.unresolvedRules.filter { !confirmedUnresolved.contains($0.path) }
+    }
+
+    private var confirmedUnresolved: Set<String> = []
     private let store: ZoneStore
     private var scanTask: Task<Void, Never>?
 
@@ -68,9 +74,11 @@ final class StorageModel {
         guard !configurationUnreadable, !saveFailed, reload() else { return }
         cancel()
         scan = .running
+        guard pendingUnresolved.isEmpty else { return }
         let scanner = StorageScanner(configuration: configuration)
+        let confirmed = confirmedUnresolved
         scanTask = Task {
-            let work = Task.detached(priority: .userInitiated) { try scanner.scanAll() }
+            let work = Task.detached(priority: .userInitiated) { try scanner.scanAll(confirmedUnresolved: confirmed) }
             do {
                 let report = try await withTaskCancellationHandler {
                     try await work.value
@@ -82,6 +90,11 @@ final class StorageModel {
                 if !Task.isCancelled { scan = .failed }
             }
         }
+    }
+
+    /// Confirmation explicite : analyser malgré les règles introuvables actuelles.
+    func confirmUnresolved() {
+        confirmedUnresolved.formUnion(configuration.unresolvedRules.map(\.path))
     }
 
     func cancel() {
