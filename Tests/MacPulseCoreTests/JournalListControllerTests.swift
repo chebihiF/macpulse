@@ -24,6 +24,23 @@ import Testing
         #expect(controller.state == .loaded([entry(2, "new", "skipped: motif"), entry(0, "old", "done")]))
     }
 
+    @Test func skipsCorruptedLineAndCountsIt() async throws {
+        let fixture = try Fixture()
+        let journal = CleanupJournal(url: fixture.url("journal.jsonl"))
+        try journal.prepare()
+        try journal.append(entry(0, "a", "done"))
+        let handle = try FileHandle(forWritingTo: journal.url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{pas du json\n".utf8))
+        try handle.close()
+        try journal.append(entry(1, "b", "done"))
+        let controller = JournalListController(journal: journal)
+        controller.load()
+        await controller.waitForLoad()
+        #expect(controller.state == .loaded([entry(1, "b", "done"), entry(0, "a", "done")]))
+        #expect(controller.skippedLines == 1)
+    }
+
     @Test func hidesIntentionOnceResultKnown() async throws {
         let fixture = try Fixture()
         let journal = CleanupJournal(url: fixture.url("journal.jsonl"))
@@ -59,7 +76,7 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
-    @Test func corruptedJournalFailsAndIsUntouched() async throws {
+    @Test func fullyCorruptedJournalIsEmptyReportedAndUntouched() async throws {
         let fixture = try Fixture()
         let url = fixture.url("journal.jsonl")
         let bytes = Data("{pas du json\n\u{0}\u{1}".utf8)
@@ -67,7 +84,8 @@ import Testing
         let controller = JournalListController(journal: CleanupJournal(url: url))
         controller.load()
         await controller.waitForLoad()
-        #expect(controller.state == .failed)
+        #expect(controller.state == .loaded([]))
+        #expect(controller.skippedLines == 2)
         #expect(try Data(contentsOf: url) == bytes)
     }
 }

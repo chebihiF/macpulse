@@ -18,8 +18,15 @@ struct JournalView: View {
                     Texts.journalEmpty, systemImage: "clock.arrow.circlepath",
                     description: Text(Texts.journalEmptyHelp))
             case .loaded(let entries):
-                List(Array(entries.enumerated()), id: \.offset) { _, entry in
-                    row(entry)
+                VStack(spacing: 0) {
+                    if journal.skippedLines > 0 {
+                        Text(Texts.journalSkipped(journal.skippedLines))
+                            .font(.callout).foregroundStyle(.secondary)
+                            .padding(8)
+                    }
+                    List(entries.indices, id: \.self) { index in
+                        row(entries[index])
+                    }
                 }
             }
         }
