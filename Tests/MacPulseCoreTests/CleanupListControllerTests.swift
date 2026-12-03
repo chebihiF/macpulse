@@ -89,8 +89,8 @@ private struct Probe: ProcessProbe {
             runner: { CleanupPlanner(configuration: $0, home: home, probe: Probe()).plan() })
         controller.start()
         await controller.waitForRun()
-        let plan = try #require(plan(controller))
-        #expect(plan.candidates.isEmpty)
-        #expect(plan.skipped.contains { $0.rule.id == "uv" && $0.reason == "dossier hors zone autorisée" })
+        let result = try #require(plan(controller))
+        #expect(result.candidates.isEmpty)
+        #expect(result.skipped.contains { $0.rule.id == "uv" && $0.reason == "dossier hors zone autorisée" })
     }
 }
