@@ -10,5 +10,7 @@ final class JournalModel {
 
     var state: JournalListController.State { controller.state }
 
+    var skippedLines: Int { controller.skippedLines }
+
     func load() { controller.load() }
 }
