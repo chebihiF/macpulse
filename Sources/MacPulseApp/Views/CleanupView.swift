@@ -111,7 +111,7 @@ struct CleanupView: View {
                 Section(Texts.skippedTitle) {
                     Text(Texts.skippedHelp).font(.caption).foregroundStyle(.secondary)
                     ForEach(plan.skipped) { skip in
-                        LabeledContent(skip.rule.name, value: skip.reason)
+                        LabeledContent(skip.rule.name, value: skip.reason.rawValue)
                     }
                 }
             }
