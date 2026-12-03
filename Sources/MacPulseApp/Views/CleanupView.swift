@@ -25,6 +25,10 @@ struct CleanupView: View {
     var body: some View {
         if cleanup.configurationUnreadable {
             ContentUnavailableView(Texts.cleanupConfigUnreadable, systemImage: "exclamationmark.triangle")
+        } else if cleanup.isCleaning {
+            ProgressView(Texts.cleaning)
+        } else if let results = cleanup.results {
+            ResultView(results: results, names: names) { cleanup.dismissResults() }
         } else {
             switch cleanup.state {
             case .idle:
@@ -40,6 +44,11 @@ struct CleanupView: View {
                 if plan.candidates.isEmpty { empty } else { list(plan) }
             }
         }
+    }
+
+    private var names: [URL: String] {
+        guard case .done(let plan) = cleanup.state else { return [:] }
+        return Dictionary(plan.candidates.map { ($0.location, $0.rule.name) }, uniquingKeysWith: { first, _ in first })
     }
 
     @ViewBuilder
@@ -89,9 +98,13 @@ struct CleanupView: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                ForEach(plan.candidates) { CleanupRow(candidate: $0) }
+                ForEach(plan.candidates) { candidate in
+                    CleanupRow(
+                        candidate: candidate, isChosen: cleanup.isChosen(candidate),
+                        toggle: { cleanup.toggle(candidate) })
+                }
             }
-            if plan.candidates.contains(where: { $0.blockedReason?.contains("illisibles") == true }) {
+            if plan.hasUnreadableContent {
                 Text(Texts.cleanupAccessDenied).font(.caption).foregroundStyle(.secondary)
             }
             if !plan.skipped.isEmpty {
@@ -106,11 +119,111 @@ struct CleanupView: View {
         .toolbar {
             Button(Texts.cleanupSearchAgain, systemImage: "arrow.clockwise") { cleanup.start() }
         }
+        .safeAreaInset(edge: .bottom) { bottomBar }
+        .sheet(
+            isPresented: Binding(
+                get: { cleanup.confirmation != nil }, set: { if !$0 { cleanup.cancelConfirmation() } })
+        ) {
+            if let summary = cleanup.confirmation {
+                ConfirmationView(
+                    summary: summary, cancel: { cleanup.cancelConfirmation() }, confirm: { cleanup.confirm() })
+            }
+        }
+    }
+
+    private var bottomBar: some View {
+        HStack {
+            Text(cleanup.chosenCount == 0 ? Texts.nothingChosen : "\(cleanup.chosenCount) \(Texts.chosenCount)")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button(Texts.cleanButton) { cleanup.requestConfirmation() }
+                .buttonStyle(.borderedProminent)
+                .disabled(!cleanup.canClean)
+        }
+        .padding()
+        .background(.bar)
+    }
+}
+
+private struct ConfirmationView: View {
+    let summary: CleanupSummary
+    let cancel: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(Texts.cleanQuestion(count: summary.count, size: ByteFormat.string(summary.estimatedSize)))
+                .font(.title3.weight(.semibold))
+            if !summary.trashed.isEmpty {
+                group(Texts.trashedHeading, note: Texts.emptyTrashNote, items: summary.trashed)
+            }
+            if !summary.permanent.isEmpty {
+                group(Texts.permanentHeading, note: Texts.permanentNote, items: summary.permanent)
+            }
+            HStack {
+                Spacer()
+                Button(Texts.cancel, action: cancel).keyboardShortcut(.cancelAction)
+                Button(Texts.confirm, action: confirm)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 420)
+    }
+
+    private func group(_ title: String, note: String, items: [CleanupCandidate]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).fontWeight(.medium)
+            ForEach(items) { item in
+                HStack {
+                    Text(item.rule.name)
+                    Spacer()
+                    Text("≈ \(ByteFormat.string(item.size))").monospacedDigit()
+                }
+            }
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct ResultView: View {
+    let results: [CleanupResult]
+    let names: [URL: String]
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(Texts.resultTitle).font(.title3.weight(.semibold))
+            List(results, id: \.location) { result in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name(result)).fontWeight(.medium)
+                    Text(detail(result)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Spacer()
+                Button(Texts.done, action: close).buttonStyle(.borderedProminent)
+            }
+        }
+        .padding()
+    }
+
+    private func name(_ result: CleanupResult) -> String {
+        names[result.location] ?? result.location.lastPathComponent
+    }
+
+    private func detail(_ result: CleanupResult) -> String {
+        switch result.outcome {
+        case .done: result.permanent ? Texts.resultDonePermanent : Texts.resultDoneTrash
+        case .skipped(let reason): Texts.resultSkipped + reason
+        case .failed(let reason): Texts.resultFailed + reason
+        }
     }
 }
 
 private struct CleanupRow: View {
     let candidate: CleanupCandidate
+    let isChosen: Bool
+    let toggle: () -> Void
 
     private var rule: CleanupRule { candidate.rule }
     private var blocked: String? {
@@ -120,6 +233,9 @@ private struct CleanupRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
+            Toggle(rule.name, isOn: Binding(get: { isChosen }, set: { _ in toggle() }))
+                .labelsHidden()
+                .disabled(blocked != nil)
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Text(rule.name).fontWeight(.medium)
