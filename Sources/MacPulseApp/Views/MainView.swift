@@ -4,6 +4,7 @@ struct MainView: View {
     let model: AppModel
     let storage: StorageModel
     @State private var cleanup = CleanupModel()
+    @State private var journal = JournalModel()
     @State private var selection: AppSection? = .home
 
     var body: some View {
@@ -25,6 +26,8 @@ struct MainView: View {
             StorageView(storage: storage) { selection = .settings }
         } else if section == .cleanup {
             CleanupView(cleanup: cleanup) { selection = .settings }
+        } else if section == .journal {
+            JournalView(journal: journal)
         } else if section == .settings {
             SettingsView(storage: storage)
         } else if section == .home {
