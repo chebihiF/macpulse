@@ -104,7 +104,6 @@ extension Texts {
     static let cleanupFoundIn = "dans vos dossiers « à analyser »"
     static let cleanupHelp = "Rien n'est coché ni supprimé sans votre confirmation."
     static let cleanupRunning = "Recherche des caches…"
-    static let cleanupFailed = "La recherche a échoué."
     static let cleanupAccessDenied =
         "Certains éléments ne peuvent pas être lus : MacPulse n'y touche pas."
     static let cleanupEmpty = "Aucun cache dans vos dossiers autorisés"

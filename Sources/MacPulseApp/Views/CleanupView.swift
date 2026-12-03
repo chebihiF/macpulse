@@ -33,8 +33,6 @@ struct CleanupView: View {
             switch cleanup.state {
             case .idle:
                 idle
-            case .failed:
-                start(Texts.cleanupFailed, symbol: "exclamationmark.triangle")
             case .running:
                 VStack(spacing: 12) {
                     ProgressView(Texts.cleanupRunning)
