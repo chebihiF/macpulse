@@ -91,6 +91,6 @@ private struct Probe: ProcessProbe {
         await controller.waitForRun()
         let result = try #require(plan(controller))
         #expect(result.candidates.isEmpty)
-        #expect(result.skipped.contains { $0.rule.id == "uv" && $0.reason == "dossier hors zone autorisée" })
+        #expect(result.skipped.contains { $0.rule.id == "uv" && $0.reason == .outsideAllowedZone })
     }
 }
