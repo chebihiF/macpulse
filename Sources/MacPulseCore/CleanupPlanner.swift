@@ -47,9 +47,17 @@ public struct CleanupPlan: Equatable, Sendable {
 
 public struct CleanupSkip: Equatable, Sendable, Identifiable {
     public let rule: CleanupRule
-    public let reason: String
+    public let reason: SkipReason
 
-    public var id: String { rule.id + reason }
+    public var id: String { rule.id + reason.rawValue }
+}
+
+/// Motif pour lequel un emplacement est écarté ; le texte brut est celui affiché et journalisé.
+public enum SkipReason: String, Equatable, Sendable {
+    case outsideAllowedZone = "dossier hors zone autorisée"
+    case symbolicLink = "lien symbolique"
+    case otherVolume = "autre volume"
+    case absentOrLink = "emplacement absent ou lien symbolique"
 }
 
 /// Simule le nettoyage des caches du catalogue. Lecture des métadonnées uniquement.
@@ -89,8 +97,8 @@ public struct CleanupPlanner: Sendable {
                 switch inspect(rule, at: location, running: running) {
                 case .success(let candidate): candidates.append(candidate)
                 case .failure(let rejection):
-                    if rejection.reason != Self.absentReason {
-                        skipped.append(CleanupSkip(rule: rule, reason: rejection.reason))
+                    if rejection.skip != .absentOrLink {
+                        skipped.append(CleanupSkip(rule: rule, reason: rejection.skip))
                     }
                 }
             }
@@ -100,11 +108,10 @@ public struct CleanupPlanner: Sendable {
             skipped: skipped)
     }
 
-    private static let absentReason = "emplacement absent ou lien symbolique"
-
     /// Motif pour lequel un emplacement n'est pas un candidat.
     struct Rejection: Error, Equatable {
-        let reason: String
+        let skip: SkipReason
+        var reason: String { skip.rawValue }
     }
 
     /// Réexamine un emplacement à l'instant présent (utilisé aussi juste avant une action).
@@ -126,14 +133,14 @@ public struct CleanupPlanner: Sendable {
         let restricted = folders.filter { $0.zone != .normal }.flatMap { [$0.written, $0.resolved] }
         guard folders.contains(where: { $0.zone == .normal && key.isInside($0.written) }),
             !restricted.contains(where: { key.isInside($0) })
-        else { return .failure(Rejection(reason: "dossier hors zone autorisée")) }
+        else { return .failure(Rejection(skip: .outsideAllowedZone)) }
 
         // Un emplacement ou un parent devenu un lien mènerait ailleurs.
-        guard PathKey(location) == key else { return .failure(Rejection(reason: "lien symbolique")) }
-        guard !crossesVolume(location) else { return .failure(Rejection(reason: "autre volume")) }
+        guard PathKey(location) == key else { return .failure(Rejection(skip: .symbolicLink)) }
+        guard !crossesVolume(location) else { return .failure(Rejection(skip: .otherVolume)) }
         guard let values = try? location.resourceValues(forKeys: Self.keys), values.isDirectory == true,
             values.isSymbolicLink != true
-        else { return .failure(Rejection(reason: Self.absentReason)) }
+        else { return .failure(Rejection(skip: .absentOrLink)) }
 
         var measure = Measure(modificationDate: values.contentModificationDate)
         read(location, key: key, restricted: restricted, into: &measure)
