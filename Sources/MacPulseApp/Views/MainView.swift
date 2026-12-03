@@ -3,6 +3,7 @@ import SwiftUI
 struct MainView: View {
     let model: AppModel
     let storage: StorageModel
+    @State private var cleanup = CleanupModel()
     @State private var selection: AppSection? = .home
 
     var body: some View {
@@ -22,6 +23,8 @@ struct MainView: View {
     private func detail(_ section: AppSection) -> some View {
         if section == .storage {
             StorageView(storage: storage) { selection = .settings }
+        } else if section == .cleanup {
+            CleanupView(cleanup: cleanup) { selection = .settings }
         } else if section == .settings {
             SettingsView(storage: storage)
         } else if section == .home {

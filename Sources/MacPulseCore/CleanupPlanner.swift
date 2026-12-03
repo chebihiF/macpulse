@@ -18,6 +18,20 @@ public struct CleanupCandidate: Equatable, Sendable, Identifiable {
 public struct CleanupPlan: Equatable, Sendable {
     /// Du plus gros au plus petit.
     public let candidates: [CleanupCandidate]
+    /// Règles dont un emplacement a été écarté, avec le motif. Un emplacement simplement absent n'y figure pas.
+    public let skipped: [CleanupSkip]
+
+    public init(candidates: [CleanupCandidate], skipped: [CleanupSkip] = []) {
+        self.candidates = candidates
+        self.skipped = skipped
+    }
+}
+
+public struct CleanupSkip: Equatable, Sendable, Identifiable {
+    public let rule: CleanupRule
+    public let reason: String
+
+    public var id: String { rule.id + reason }
 }
 
 /// Simule le nettoyage des caches du catalogue. Lecture des métadonnées uniquement.
@@ -50,12 +64,25 @@ public struct CleanupPlanner: Sendable {
     /// de pnpm et uv sont possiblement surestimées ; `brew cleanup` agit hors du dossier personnel.
     public func plan() -> CleanupPlan {
         let running = probe.runningProcesses().map { Set($0.map { $0.lowercased() }) }
-        let candidates = CleanupCatalog.rules.flatMap { rule in
-            rule.locations(home: home).compactMap { try? inspect(rule, at: $0, running: running).get() }
+        var candidates: [CleanupCandidate] = []
+        var skipped: [CleanupSkip] = []
+        for rule in CleanupCatalog.rules {
+            for location in rule.locations(home: home) {
+                switch inspect(rule, at: location, running: running) {
+                case .success(let candidate): candidates.append(candidate)
+                case .failure(let rejection):
+                    if rejection.reason != Self.absentReason {
+                        skipped.append(CleanupSkip(rule: rule, reason: rejection.reason))
+                    }
+                }
+            }
         }
         return CleanupPlan(
-            candidates: candidates.sorted { ($0.size, $1.rule.id) > ($1.size, $0.rule.id) })
+            candidates: candidates.sorted { ($0.size, $1.rule.id) > ($1.size, $0.rule.id) },
+            skipped: skipped)
     }
+
+    private static let absentReason = "emplacement absent ou lien symbolique"
 
     /// Motif pour lequel un emplacement n'est pas un candidat.
     struct Rejection: Error, Equatable {
@@ -88,7 +115,7 @@ public struct CleanupPlanner: Sendable {
         guard !crossesVolume(location) else { return .failure(Rejection(reason: "autre volume")) }
         guard let values = try? location.resourceValues(forKeys: Self.keys), values.isDirectory == true,
             values.isSymbolicLink != true
-        else { return .failure(Rejection(reason: "emplacement absent ou lien symbolique")) }
+        else { return .failure(Rejection(reason: Self.absentReason)) }
 
         var measure = Measure(modificationDate: values.contentModificationDate)
         read(location, key: key, restricted: restricted, into: &measure)
