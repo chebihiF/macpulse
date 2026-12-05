@@ -10,7 +10,6 @@ public final class CleanupListController {
         case idle
         case running
         case done(CleanupPlan)
-        case failed
     }
 
     public typealias Runner = @Sendable (ZoneConfiguration) -> CleanupPlan

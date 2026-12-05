@@ -72,4 +72,18 @@ public struct CleanupJournal: Sendable {
             .split(separator: "\n")
             .map { try decoder.decode(JournalEntry.self, from: Data($0.utf8)) }
     }
+
+    /// Lecture tolérante : une ligne illisible est ignorée et comptée, le fichier n'est pas modifié.
+    public func lenientEntries() throws -> (entries: [JournalEntry], skipped: Int) {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var skipped = 0
+        let entries = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").compactMap {
+            line -> JournalEntry? in
+            if let entry = try? decoder.decode(JournalEntry.self, from: Data(line.utf8)) { return entry }
+            skipped += 1
+            return nil
+        }
+        return (entries, skipped)
+    }
 }
