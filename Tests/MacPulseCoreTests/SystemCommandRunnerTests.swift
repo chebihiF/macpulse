@@ -51,6 +51,24 @@ private func command(_ tool: String, _ arguments: [String]) -> ToolCommand {
     #expect(Date().timeIntervalSince(start) < 5)
 }
 
+@Test func auDelaiLesPetitsFilsSontTuesAvecLeProcessus() throws {
+    let pidFile = NSTemporaryDirectory() + "macpulse-petit-fils-\(UUID().uuidString)"
+    defer { try? FileManager.default.removeItem(atPath: pidFile) }
+    let outcome = runner(timeout: 0.5).run(
+        command("sh", ["-c", "trap '' TERM; sleep 30 & echo $! > '\(pidFile)'; wait"]))
+    #expect(outcome == .timedOut)
+    let text = try String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+    let pid = try #require(pid_t(text))
+    // Laisse au noyau le temps de récupérer le processus.
+    var alive = true
+    for _ in 0..<20 where alive {
+        alive = kill(pid, 0) == 0
+        if alive { Thread.sleep(forTimeInterval: 0.1) }
+    }
+    if alive { kill(pid, SIGKILL) }
+    #expect(!alive)
+}
+
 @Test func unProgrammeAbsentResteIntrouvable() {
     #expect(runner(timeout: 1).run(command("inexistant-macpulse", [])) == .notFound)
 }

@@ -123,22 +123,20 @@ public struct SystemCommandRunner: CommandRunner {
             let path = directories.map({ "\($0)/\(command.tool)" })
                 .first(where: { FileManager.default.isExecutableFile(atPath: $0) })
         else { return .notFound }
-        let process = Process()
-        process.executableURL = URL(filePath: path)
-        process.arguments = command.arguments
         var environment = ["PATH": directories.joined(separator: ":"), "HOME": home]
         environment.merge(command.environment) { _, fixed in fixed }
-        process.environment = environment
         let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
+        guard let pid = Self.spawn(path: path, arguments: command.arguments, environment: environment, output: pipe)
+        else { return .notFound }
+        // Le côté écriture appartient à l'enfant seul : sinon la lecture ne verrait jamais la fin du tube.
+        try? pipe.fileHandleForWriting.close()
         let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exited.signal() }
-        do {
-            try process.run()
-        } catch {
-            return .notFound
+        let status = Collected()
+        Thread.detachNewThread {
+            var raw: Int32 = 0
+            while waitpid(pid, &raw, 0) < 0 && errno == EINTR {}
+            status.setStatus(raw)
+            exited.signal()
         }
         // Lecture en parallèle : un outil bavard ne se bloque pas sur un tube plein, et le délai court
         // même si la lecture ne se termine pas.
@@ -157,27 +155,74 @@ public struct SystemCommandRunner: CommandRunner {
         var timedOut = false
         if exited.wait(timeout: .now() + timeout) == .timedOut {
             timedOut = true
-            process.terminate()
+            // Le processus est chef de son propre groupe : les signaux visent le groupe entier (petits-fils compris).
+            kill(-pid, SIGTERM)
             if exited.wait(timeout: .now() + killGrace) == .timedOut {
-                kill(process.processIdentifier, SIGKILL)
+                kill(-pid, SIGKILL)
                 _ = exited.wait(timeout: .now() + killGrace)
+            } else {
+                // Le chef a fini, mais un petit-fils a pu ignorer SIGTERM : on achève le groupe.
+                kill(-pid, SIGKILL)
             }
         }
         // Un petit-fils peut garder le tube ouvert : fin de lecture attendue brièvement, jamais indéfiniment.
-        // Limite connue : `Process` ne crée pas de groupe de processus ; seuls le process direct (SIGTERM puis
-        // SIGKILL) est arrêté, pas ses éventuels petits-fils.
         _ = readDone.wait(timeout: .now() + (timedOut ? 0.5 : 1))
         reader.readabilityHandler = nil
         try? reader.close()
         if timedOut { return .timedOut }
         return .finished(
-            status: process.terminationStatus, output: String(decoding: collected.get(), as: UTF8.self))
+            status: Self.exitStatus(status.getStatus()), output: String(decoding: collected.get(), as: UTF8.self))
+    }
+}
+
+extension SystemCommandRunner {
+    /// Lance le programme dans son propre groupe de processus (`POSIX_SPAWN_SETPGROUP`), sortie standard
+    /// dans `output`, erreur et entrée vers `/dev/null`. `nil` si le lancement échoue.
+    fileprivate static func spawn(
+        path: String, arguments: [String], environment: [String: String], output: Pipe
+    ) -> pid_t? {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+        posix_spawnattr_setpgroup(&attributes, 0)
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        posix_spawn_file_actions_adddup2(&actions, output.fileHandleForWriting.fileDescriptor, 1)
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+        let argv = ([path] + arguments).map { strdup($0) } + [nil]
+        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            for pointer in argv + envp { free(pointer) }
+        }
+        var pid: pid_t = 0
+        guard posix_spawn(&pid, path, &actions, &attributes, argv, envp) == 0 else { return nil }
+        return pid
+    }
+
+    /// Code de sortie d'un statut `waitpid` (128 + signal si le processus a été tué).
+    fileprivate static func exitStatus(_ raw: Int32) -> Int32 {
+        let signal = raw & 0x7f
+        return signal == 0 ? (raw >> 8) & 0xff : 128 + signal
     }
 }
 
 private final class Collected: @unchecked Sendable {
     private let lock = NSLock()
     private var data = Data()
+    private var status: Int32 = 0
+    func setStatus(_ value: Int32) {
+        lock.lock()
+        status = value
+        lock.unlock()
+    }
+    func getStatus() -> Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        return status
+    }
     func append(_ new: Data) {
         lock.lock()
         data.append(new)
